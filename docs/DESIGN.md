@@ -2,6 +2,8 @@
 
 Tài liệu này ghi nhận các quyết định thiết kế ban đầu (Ngày 1 theo [KE_HOACH_LAB02.md](KE_HOACH_LAB02.md)) làm hợp đồng chung cho 4 thành viên khi triển khai `project_02_source/` và `project_02_test/`. Các chi tiết chưa chốt được đánh dấu rõ `[CHƯA CHỐT]` để nhóm xác nhận trước khi cài đặt phần liên quan.
 
+**Đối chiếu ngày 04/12/2026:** đây là thiết kế mục tiêu; không phải mọi thành phần bên dưới đã được triển khai. Source hiện có AUTH và khung ứng dụng; các khác biệt về API, schema, khóa và công cụ được ghi tại [STATUS.md](STATUS.md). Không tự coi thiết kế hoặc tên người trong comment cũ là bằng chứng hoàn thành/phân công hiện hành.
+
 ---
 
 ## 1. Phạm vi, Ngôn ngữ & Toolchain (Đã chốt)
@@ -16,7 +18,7 @@ Tài liệu này ghi nhận các quyết định thiết kế ban đầu (Ngày 
 | Mạng Client–Server | **`cpp-httplib`** (header-only) | HTTP/REST qua Winsock2; phù hợp trực tiếp với URL tạm thời. |
 | Định dạng dữ liệu API | **`nlohmann/json`** (header-only) | Trao đổi JSON và metadata. |
 | Lưu trữ phía server | **SQLite3** (amalgamation) + thư mục `blobs/` | SQLite lưu metadata (`users`, `notes`, `shares`); file nhị phân mã hóa lưu tại `blobs/<note_id>.bin`. |
-| Kiểm thử | **`doctest`** (header-only) + **CTest** | Dễ tích hợp với CMake và chạy lặp lại tự động. |
+| Kiểm thử hiện có | **Bộ chạy test C++ nội bộ** (`project_02_test/test_framework.hpp`) + **CTest** | Source hiện dùng bộ chạy nội bộ, thay cho phương án doctest ban đầu. |
 
 ---
 
@@ -45,7 +47,7 @@ Hệ thống gồm hai thành phần độc lập giao tiếp qua HTTP/REST:
 - Trên server:
     - Sinh `password_salt` ngẫu nhiên 16 byte cho mỗi người dùng (`RAND_bytes`).
     - Kết hợp với `server_pepper` (đọc từ biến môi trường / file cấu hình cục bộ, không commit vào Git).
-    - Băm mật khẩu bằng KDF chuẩn của OpenSSL 3.x: `[CHƯA CHỐT — chọn PBKDF2-HMAC-SHA256 hay EVP_PBE_scrypt và tham số cost]`.
+    - Source AUTH hiện dùng **PBKDF2-HMAC-SHA256**, mặc định **210.000 vòng**, sau bước HMAC với server pepper. Đây là ghi nhận từ `PasswordHasher`; chưa xác định thay cho KDF của `master_key` phía client.
     - So sánh hash bằng hàm thời gian hằng (`CRYPTO_memcmp`).
 
 ### 3.2. Token phiên (JWT)
@@ -164,5 +166,5 @@ note_client open     --url <share_url> --out <path>
 
 ## 7. Các điểm còn cần xác nhận (`[CHƯA CHỐT]`)
 1. **Thuật toán DH trong OpenSSL 3.x:** dùng **X25519** (ECDH chuẩn hiện đại, khóa 32 byte gọn nhẹ) hay **DH-2048** cổ điển (RFC 3526)?
-2. **Thuật toán KDF mật khẩu trong OpenSSL 3.x:** dùng **PBKDF2-HMAC-SHA256** hay **scrypt** (`EVP_PBE_scrypt`)?
+2. **KDF của `master_key` phía client và cách tách mật khẩu xác thực:** `[CHƯA CHỐT]`. AUTH phía server đã có PBKDF2-HMAC-SHA256; cần xác nhận riêng giao thức client trước khi triển khai CRYPT-02. Việc tách salt/ngữ cảnh không được tự coi là bằng chứng server không thể dẫn xuất khóa từ dữ liệu nó nhận.
 3. **Phiên bản công cụ thực tế:** ghi nhận sau khi cài đặt MSYS2 (`UCRT64`) và chạy kiểm tra phiên bản GCC, CMake, OpenSSL trên máy.

@@ -2,6 +2,8 @@
 
 Tài liệu này quy định ranh giới module trong `project_02_source/`, lược đồ cơ sở dữ liệu SQLite3, định dạng REST API, đơn vị thời gian và cách 3 thành viên còn lại ghép code với module Xác thực (`AUTH-01`, `AUTH-02`) mà không xung đột file.
 
+Cập nhật phân công ngày **04/12/2026**: ghi nhận tác giả commit là người thực hiện theo xác nhận của người dùng. Commit `706d8de` của `chauvsnhat` được ghi cho Nhật, bao gồm AUTH, khung ứng dụng và bộ test ban đầu. Phân công tiếp theo: Nhật giữ AUTH/nền tảng; Hà làm CRYPT; Phong làm NOTES/CLI; Phước làm SHARING. Xem [hiện trạng](STATUS.md) và [kế hoạch mới](KE_HOACH_LAB02.md).
+
 ---
 
 ## 1. Phân rã thư mục cho nhóm 4 người
@@ -16,9 +18,9 @@ project_02_source/
 ├── include/noteshare/
 │   ├── common/                    # Dùng chung: ErrorCode, Result<T>, IClock (UTC), Base64URL/Hex, hằng số endpoint
 │   ├── storage/                   # Kết nối SQLite3 đa luồng (WAL + Foreign Keys + Mutex)
-│   ├── auth/                      # [Hà - AUTH-01/02] PasswordHasher, JwtManager, UserRepository, AuthService
-│   ├── access_control/            # [Hà - AUTH-02] AccessControl xác thực Bearer JWT & kiểm tra chủ sở hữu
-│   ├── crypto/                    # [Nhật - CRYPT-01/02] AES-256-GCM phía client & quản lý khóa từng ghi chú
+│   ├── auth/                      # [Nhật - AUTH-01/02] PasswordHasher, JwtManager, UserRepository, AuthService
+│   ├── access_control/            # [Nhật - AUTH-02] AccessControl xác thực Bearer JWT & kiểm tra chủ sở hữu
+│   ├── crypto/                    # [Hà - CRYPT-01/02] AES-256-GCM phía client & quản lý khóa từng ghi chú
 │   ├── notes/                     # [Phong - APP-02] Lưu trữ bản mã/metadata ghi chú & CRUD
 │   ├── sharing/                   # [Phước - SHARE-01/02] Diffie-Hellman khóa phiên & URL chia sẻ có thời hạn
 │   ├── server/                    # HTTP Server (AppServer, auth_routes; chỗ cắm cho note_routes & share_routes)
@@ -28,8 +30,8 @@ project_02_source/
 
 ### Quy tắc tránh xung đột Git khi làm việc song song
 
-- **Hà (`auth/`, `access_control/`, `server/auth_routes.*`)**: Đã hoàn thiện `AUTH-01` và `AUTH-02`.
-- **Nhật (`crypto/`)**: Thêm file cài đặt vào `src/crypto/*.cpp` và khai báo trong biến `NOTESHARE_CRYPTO_SOURCES` tại `project_02_source/CMakeLists.txt`. Mọi thao tác mã hóa/giải mã AES và lưu khóa ghi chú chỉ chạy ở phía `client/`, tuyệt đối không gửi khóa giải mã ghi chú dạng rõ lên `server/`.
+- **Nhật (`auth/`, `access_control/`, `server/auth_routes.*`)**: Đã có source và test cho `AUTH-01`, `AUTH-02` trong commit `706d8de`; phụ trách sửa lỗi, bàn giao nền tảng và chạy lại test khi tích hợp. Kết quả 20/20 PASS hiện là ghi nhận trong tài liệu, chưa được chạy xác nhận lại trong đợt rà soát 04/12.
+- **Hà (`crypto/`)**: Thêm file cài đặt vào `src/crypto/*.cpp` và khai báo trong biến `NOTESHARE_CRYPTO_SOURCES` tại `project_02_source/CMakeLists.txt`. Mọi thao tác mã hóa/giải mã AES và lưu khóa ghi chú chỉ chạy ở phía `client/`, tuyệt đối không gửi khóa giải mã ghi chú dạng rõ lên `server/`.
 - **Phong (`notes/`, mở rộng `server/` & `client/`)**: Thêm file vào `src/notes/*.cpp` (biến `NOTESHARE_NOTES_SOURCES`), tạo `server/note_routes.*` rồi gọi đăng ký route tại `AppServer::configure_routes()`.
 - **Phước (`sharing/`, mở rộng `server/` & `client/`)**: Thêm file vào `src/sharing/*.cpp` (biến `NOTESHARE_SHARING_SOURCES`), tạo `server/share_routes.*` rồi gọi đăng ký route tại `AppServer::configure_routes()`.
 

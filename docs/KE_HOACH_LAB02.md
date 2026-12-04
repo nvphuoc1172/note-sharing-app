@@ -1,155 +1,138 @@
 # Kế hoạch thực hiện Lab02 trong 2 tuần
 
-## 1. Mục tiêu và lịch thực hiện
+Cập nhật ngày **04/12/2026** sau khi đối chiếu Git và mã nguồn. Khung thực hiện nội bộ giữ nguyên **02–16/12/2026**; mốc 16/12 chưa được coi là hạn nộp môn học. Lịch còn lại được phân bổ theo ngày cụ thể từ 05–16/12.
 
-Hoàn thành ứng dụng **chia sẻ ghi chú bảo mật** trong 14 ngày, gồm mã nguồn client–server, bộ kiểm thử, hướng dẫn chạy, báo cáo PDF và ZIP đúng cấu trúc bài nộp.
+## 1. Hiện trạng và nguyên tắc ghi nhận
 
-- **Ngày 1–7:** chốt thiết kế, triển khai các module và tích hợp luồng ghi chú cá nhân.
-- **Ngày 8–10:** hoàn thiện chia sẻ đầu cuối, URL tạm thời và kiểm thử tích hợp.
-- **Ngày 11–12:** sửa lỗi, kiểm tra chéo và hoàn thiện báo cáo.
-- **Ngày 13–14:** chạy thử từ bản đóng gói, rà soát PDF và dự phòng sự cố.
+- Commit **706d8de**, tác giả **chauvsnhat**, đã thêm AUTH-01/AUTH-02, nền tảng APP-01, thư viện nhúng và bộ test ban đầu. Theo xác nhận của người dùng, ghi phần này cho **Nhật**, không ghi cho Hà hoặc Phong theo phân công dự kiến trước đây.
+- Commit **36e6cf0** của **Phước** cập nhật quy tắc, gitignore và thiết kế.
+- Source có **14 unit test + 6 integration test**. Tài liệu ghi 20/20 PASS; phiên rà soát 04/12 chưa chạy lại do thiếu toolchain trên máy hiện tại.
+- CRYPT-01/02, APP-02 và SHARE-01/02 mới có interface, schema hoặc thiết kế; chưa có luồng ghi chú mã hóa/chia sẻ hoàn chỉnh.
+- Các việc ghi trong lịch phía dưới là **đầu ra cần đạt**, không phải thành tích đã hoàn thành. Xem [STATUS.md](STATUS.md) để tra bằng chứng.
 
-Khung thực hiện nội bộ: **02–16/12/2026**, theo trao đổi của nhóm. Tiếp tục dùng **Ngày 1–14** để bố trí linh hoạt trong khung này, không ấn định ngày bắt đầu cụ thể; khung có 15 ngày lịch nên có thể dành một ngày dự phòng. Thời hạn theo đề là ba tuần từ ngày đăng trên trang môn học; ngày 16/12 là mốc nội bộ, chưa phải hạn nộp được xác nhận trên trang môn học.
+Baseline: **C++17, CLI, Windows/MSYS2 UCRT64, CMake, OpenSSL**, HTTP/JSON và SQLite. Source hiện dùng bộ chạy test nội bộ với CTest. Không tự mang giới hạn C++14 hoặc số học 512 bit của Lab01 sang Lab02.
 
-Đây là bản dự thảo để nhóm thảo luận sau khi đánh giá độ khó và khả năng tham gia của từng người. Các phân công dưới đây là đề xuất cho Lab02, không phải ghi nhận công việc đã hoàn thành. **Giao diện đã chốt: CLI**, các thao tác thực hiện qua dòng lệnh. Ngôn ngữ và thư viện chưa chốt; mục tiêu là thống nhất trước khi triển khai các module trong Ngày 1.
+## 2. Phân công điều chỉnh
 
-## 2. Phạm vi và tiêu chí hoàn thành
-
-| Hạng mục | Điều kiện nghiệm thu |
-| --- | --- |
-| Client–server | Client và server là các thành phần riêng, giao tiếp được trên cùng máy hoặc trong LAN. |
-| Xác thực | Đăng ký, đăng nhập và quản lý phiên bằng token; mật khẩu được lưu an toàn; từ chối yêu cầu không hợp lệ. |
-| Mã hóa ở client | Mã hóa AES trước khi gửi; chọn mode bảo đảm bí mật và toàn vẹn; server không nhận nội dung rõ hoặc khóa giải mã ghi chú ở dạng rõ. |
-| Quản lý khóa | Có cách bảo vệ và lấy lại khóa theo phạm vi đã chốt; mỗi ghi chú có khóa riêng theo thiết kế của nhóm. |
-| Quản lý ghi chú | Tải lên, liệt kê, tải về/giải mã, hủy chia sẻ và xóa; kiểm tra quyền sở hữu ở server. |
-| Chia sẻ đầu cuối | Hai client trao đổi khóa Diffie–Hellman, sử dụng khóa phiên để chia sẻ và kết thúc vòng đời khóa sau khi dùng. |
-| URL tạm thời | Tạo link, kiểm tra tính hợp lệ và thời hạn ở server; link hết hạn hoặc bị thu hồi không lấy được dữ liệu. |
-| Kiểm thử | Có test xác thực, mã hóa/giải mã, bảo vệ khóa, giới hạn truy cập và trao đổi khóa; lưu lệnh chạy cùng kết quả thực tế. |
-| Báo cáo và bài nộp | Báo cáo đủ mục theo đề, giữ format mẫu; ZIP giải nén, build và chạy được theo hướng dẫn. |
-
-Chỉ làm giới hạn lượt truy cập, link dùng một lần, tự động xóa dữ liệu hết hạn hoặc trang trí giao diện sau khi các chức năng cơ bản đạt nghiệm thu. Không xây dựng trình soạn thảo ghi chú.
-
-## 3. Phân công từng thành viên
-
-| Thành viên | MSSV | Phần phụ trách chính | Trách nhiệm phối hợp | Người dự phòng |
+| Thành viên | MSSV | Phụ trách hiện tại | Phần đã có bằng chứng | Người dự phòng |
 | --- | --- | --- | --- | --- |
-| Nguyễn Thanh Khánh Hà | 23120037 | Đăng ký/đăng nhập, bảo vệ mật khẩu, token và kiểm tra quyền truy cập. | Tổng hợp báo cáo; phối hợp với Phong nối tài khoản, phiên và API ghi chú. | Phong |
-| Lê Nguyễn Minh Nhật | 23120068 | AES ở client, định dạng dữ liệu mã hóa, khóa từng ghi chú và lưu trữ khóa phía client. | Phối hợp với Phước nối mã hóa ghi chú vào luồng chia sẻ; kiểm thử toàn vẹn và bảo vệ khóa. | Phước |
-| Nguyễn Thanh Phong | 23120154 | Khung client–server, build, lưu bản mã/metadata và CLI thao tác ghi chú. | Điều phối build/tích hợp, hướng dẫn chạy và đóng gói; hỗ trợ Hà nối luồng xác thực. | Hà |
-| Nguyễn Văn Phước | 23120074 | Trao đổi khóa DH, chia sẻ đầu cuối, URL tạm thời, kiểm tra hết hạn và thu hồi link. | Điều phối kịch bản chia sẻ tích hợp; hỗ trợ Nhật rà soát luồng sử dụng khóa. | Nhật |
+| Lê Nguyễn Minh Nhật | 23120068 | AUTH, access control; bàn giao scaffold/build/API; hỗ trợ tích hợp và regression. | AUTH, scaffold, storage nền và test trong commit 706d8de. | Phong |
+| Nguyễn Thanh Khánh Hà | 23120037 | CRYPT-01/02: AES phía client, khóa từng ghi chú, bọc/mở khóa, vòng đời khóa; tổng hợp báo cáo. | Chưa ghi nhận commit của Hà trong ngày 04/12; các việc CRYPT là phân công mới. | Phước |
+| Nguyễn Thanh Phong | 23120154 | APP-02: lưu và quản lý ghi chú, route HTTP, CLI; điều phối ghép ứng dụng, hướng dẫn và đóng gói. | Nền tảng APP-01 đã có trong commit của Nhật; không tính lại là phần Phong đã thực hiện. | Nhật |
+| Nguyễn Văn Phước | 23120074 | SHARE-01/02: DH, khóa phiên, chia sẻ đích danh, URL có hạn và thu hồi; rà soát thiết kế chung. | Commit 36e6cf0 và các quyết định/đầu ra đã xác minh trong phiên với Agent. | Hà |
 
-Mỗi người bàn giao **code + test + cách chạy + phần báo cáo tương ứng**. Hà tổng hợp báo cáo, Phong điều phối build; tác giả từng module vẫn chịu trách nhiệm sửa lỗi và giải thích phần mình. Người dự phòng phải tự chạy được module đã nhận.
+Mỗi người bàn giao **code + test + lệnh chạy/log + nội dung báo cáo tương ứng**. Người điều phối không nhận thay đóng góp của tác giả. Bảng đóng góp cuối chỉ ghi việc thực tế và commit/bằng chứng, không chép nguyên kế hoạch.
 
-### Các task và phụ thuộc
+Nhật–Phong kiểm tra chéo nền tảng/AUTH/CRUD; Hà–Phước kiểm tra chéo mã hóa/khóa/chia sẻ. Người dự phòng phải đọc và tự chạy được phần bàn giao.
 
-| Task | Người chính | Công việc và đầu ra | Phụ thuộc | Hạn | Điều kiện nghiệm thu |
-| --- | --- | --- | --- | --- | --- |
-| APP-01 | Phong | Khung client/server, cấu hình, build và giao thức request/response. | Quyết định Ngày 1. | Cuối Ngày 2 | Cả nhóm build được; client gọi được server; có quy ước mã lỗi. |
-| AUTH-01 | Hà | Tài khoản, đăng ký/đăng nhập, hashing mật khẩu và dữ liệu tài khoản. | APP-01; thiết kế lưu trữ. | Cuối Ngày 4 | Test thành công/thất bại; không lưu hay log mật khẩu rõ. |
-| AUTH-02 | Hà | Phát hành/kiểm tra token, hết phiên và kiểm tra chủ sở hữu tài nguyên. | AUTH-01; API ghi chú. | Cuối Ngày 6 | Token sai/hết hạn và truy cập ghi chú người khác bị từ chối. |
-| CRYPT-01 | Nhật | API AES, định dạng bản mã, nonce/IV và dữ liệu kiểm tra toàn vẹn theo mode đã chọn. | Thư viện và định dạng Ngày 1. | Cuối Ngày 4 | Giải mã khôi phục đúng file; sai khóa hoặc bản mã bị sửa phải báo lỗi. |
-| CRYPT-02 | Nhật | Sinh khóa từng ghi chú; bảo vệ, lưu và lấy lại khóa theo phạm vi đã chốt. | CRYPT-01; luồng đăng nhập và chia sẻ. | Cuối Ngày 6 | Client đọc được ghi chú sau khi mở lại theo thiết kế; server không có khóa giải mã ở dạng rõ. |
-| APP-02 | Phong | Lưu bản mã/metadata; upload, list, download, delete; CLI thao tác tương ứng. | APP-01; AUTH-02; CRYPT-01/02. | Cuối Ngày 7 | Hoàn thành luồng ghi chú cá nhân từ đăng nhập đến tải về/giải mã qua CLI. |
-| SHARE-01 | Phước | Luồng DH giữa hai client, dẫn xuất/sử dụng khóa phiên theo thư viện và kết thúc phiên. | CRYPT-01; giao diện khóa, định danh và luồng chia sẻ đã chốt Ngày 1. | Cuối Ngày 5 | Test hai phía độc lập; bản mã chia sẻ chỉ được giải mã khi có khóa phù hợp. |
-| SHARE-02 | Phước | Tạo/mở link tạm thời, lưu metadata hết hạn, xác minh quyền và thu hồi chia sẻ. | SHARE-01; APP-02; AUTH-02; CRYPT-02. | Cuối Ngày 8 | Hai client chia sẻ được; hết hạn/thu hồi/sửa link không vượt qua kiểm tra. |
+## 3. Task, phụ thuộc và hạn bàn giao
 
-SHARE-01 được kiểm thử độc lập trước; SHARE-02 chỉ nghiệm thu sau khi ghép với dữ liệu và xác thực thật. Có thể dùng dữ liệu giả lập để phát triển module trong lúc chờ, nhưng không dùng kết quả đó thay cho kiểm thử tích hợp cuối cùng.
+| Task | Người chính | Hiện trạng ngày 04/12 | Việc còn lại và tiêu chí nghiệm thu | Mốc |
+| --- | --- | --- | --- | --- |
+| APP-01 | Nhật | Có CMake, server, API client, SQLite, CLI AUTH và hợp đồng lỗi. | Chạy lại trên toolchain thật; bàn giao log/version và điểm cắm module cho Phong/Hà/Phước. | 05/12 |
+| AUTH-01 | Nhật | Có đăng ký/đăng nhập, hash/salt/pepper và test. | Tái xác nhận baseline; sửa lỗi nếu phát hiện; không tự ghi 100% chỉ từ tài liệu PASS. | Baseline 05/12; bảo trì đến 13/12 |
+| AUTH-02 | Nhật | Có JWT, logout/thu hồi, kiểm tra chủ sở hữu và test. | Ghép quyền vào note/share API thật, kiểm tra truy cập chéo và regression. | Baseline 05/12; tích hợp 10/12 |
+| CRYPT-01 | Hà | Mới có interface INoteCryptoEngine. | AES-256-GCM và định dạng dữ liệu; giải mã đúng byte; sai khóa/bản mã sửa phải thất bại, không xuất file rõ lỗi. | 07/12 |
+| CRYPT-02 | Hà | Thiết kế, chưa có cài đặt. | Sau khi xác nhận giao thức: sinh/bọc/mở note key, bảo vệ khóa cá nhân; đăng nhập lại lấy khóa theo phạm vi đã chốt. | 08/12 |
+| APP-02 | Phong | Có schema/kiểu metadata, chưa có CRUD/CLI ghi chú. | Upload/list/download/delete; đúng quyền sở hữu; dữ liệu qua restart; ghép CRYPT-01/02. | 08/12 |
+| SHARE-01 | Phước | Có kiểu dữ liệu, chưa có DH/HKDF. | Sau khi chốt DH: hai phía độc lập tạo/sử dụng khóa phiên, bọc note key, xử lý lỗi và kết thúc vòng đời khóa. | 08/12 |
+| SHARE-02 | Phước | Có bảng share_links, chưa có nghiệp vụ. | Ghép SHARE-01, APP-02, AUTH-02, CRYPT-02; link đúng người nhận, hết hạn/thu hồi/xóa/restart hoạt động đúng. | 10/12 |
+| INTEGRATION | Phong điều phối | Mới có test tích hợp AUTH. | Hai client chạy đủ từ đăng ký đến chia sẻ/giải mã; không dùng dữ liệu giả lập thay module thật ở bản nghiệm thu. | 10/12 |
+| VALIDATION | Cả nhóm | Chưa có test crypto/note/share. | Chạy bộ bắt buộc, kiểm tra chéo, log lỗi/cách tái hiện; xác nhận bản giải nén sạch. | 13/12 |
+| REPORT | Hà tổng hợp | Có DOCX khung báo cáo. | Mỗi người viết đúng phần mình; đủ mục theo đề; PDF giữ format, mục lục/số trang đúng, không chèn code. | 14/12 |
+| PACKAGE | Phong; Phước kiểm tra chéo | Có cấu trúc thư mục nộp. | ZIP gồm source/report/test; người khác giải nén, build và demo theo tài liệu. | 15/12; dự phòng 16/12 |
 
-## 4. Các quyết định phải chốt trong Ngày 1
+CRYPT-01 có thể phát triển độc lập theo interface đã thống nhất. CRYPT-02 và SHARE-01 không được triển khai trên các lựa chọn thuật toán/giao thức chưa xác nhận. APP-02 có thể dựng CRUD với fixture bản mã khi chờ Hà, nhưng chỉ nghiệm thu sau khi ghép mã hóa thật.
 
-| Quyết định | Người chuẩn bị | Kết quả cần ghi lại |
+## 4. Các điểm phải làm rõ trước khi ghép module
+
+Đối chiếu [DESIGN.md](DESIGN.md) với [API/source hiện tại](ARCHITECTURE_AND_API.md), hoàn thành quyết định hoặc nêu câu hỏi cụ thể trong **05/12**:
+
+| Điểm cần chốt | Người chuẩn bị | Đầu ra |
 | --- | --- | --- |
-| Ngôn ngữ, hệ điều hành demo, thư viện và công cụ build/test; cấu trúc lệnh CLI. | Phong tổng hợp; cả nhóm thống nhất. | Công nghệ, phiên bản, lệnh cài/build mẫu và quy ước sử dụng CLI. |
-| Người nhận cần đăng nhập hay không; có phải cùng online khi chia sẻ không. | Phước + Hà. | Một kịch bản chia sẻ chính, xác định danh tính và điều kiện tham gia. |
-| Bảo vệ khóa, đăng nhập lại, sử dụng trên máy khác và xử lý mất khóa. | Nhật + Hà. | Phạm vi được hỗ trợ và vòng đời từng loại khóa. |
-| Định dạng bản mã, metadata và luồng phân phối khóa. | Nhật + Phước + Phong. | Trường dữ liệu, kiểu, đơn vị, bên tạo/bên đọc; tránh gửi khóa giải mã cho server. |
-| API, storage, lỗi và quy tắc kiểm tra quyền. | Phong + Hà + Phước. | Danh sách thao tác; request/response; quyền sở hữu và cách lưu dữ liệu. |
-| Thời hạn link, UTC, thu hồi và tác động khi xóa ghi chú. | Phước + Phong. | Quy tắc tại thời điểm hết hạn; hành vi khi restart, thu hồi và xóa. |
-| Lịch làm, cập nhật hằng ngày, người nộp và người kiểm tra nộp. | Cả nhóm. | Ngày bắt đầu, thời điểm bàn giao và người nhận từng việc. |
+| Hợp đồng endpoint/executable | Nhật + Phong | Đối chiếu source /api/v1 và note_cli với tên trong thiết kế; ghi một hợp đồng dùng chung trước khi mở rộng. |
+| Lưu bản mã | Phong + Hà | Source có BLOB trong SQLite, thiết kế mô tả thư mục blobs; cần xác nhận cách dùng trước khi viết storage. |
+| Metadata bọc khóa | Hà + Nhật + Phong | Schema/API cho kdf_salt, note key đã bọc, khóa DH công khai/khóa riêng đã bọc; xác định ai tạo và ai đọc. |
+| Tách xác thực và master key | Hà + Nhật | Làm rõ dữ liệu server nhận và cách bảo vệ khóa client; không coi salt/ngữ cảnh khác nhau là đủ để chứng minh server không tái tạo được khóa. |
+| DH và KDF phía client | Phước + Hà | Đề xuất cụ thể để người dùng/nhóm xác nhận; AUTH server dùng PBKDF2 không tự quyết định KDF master key. |
+| Metadata chia sẻ đích danh | Phước + Phong | Người nhận, public key tạm thời, salt, wrapped note key, thời hạn và thu hồi; schema hiện tại chưa đủ. |
+| Môi trường nghiệm thu | Nhật + Phước | Log thật của compiler, CMake, OpenSSL; đối chiếu số phiên bản trong tài liệu. |
 
-Chốt phần giao tiếp chung trước khi triển khai độc lập. Khi đổi giao thức hoặc định dạng dữ liệu, cập nhật tài liệu và báo những người bị ảnh hưởng trước khi ghép code. Nếu thiếu thông tin hoặc có mâu thuẫn, hỏi lại ngay thay vì tự ghi thành quyết định đã thống nhất.
+Kịch bản mục tiêu trong thiết kế: người nhận có tài khoản, không cần người gửi online cùng lúc; thời gian dùng UTC Unix epoch giây, hết hạn tại now >= expires_at. Chưa coi kịch bản này là chức năng đã chạy.
 
-Lab02 cho phép dùng thư viện mật mã chuẩn. Dùng Lab01 để tham khảo tư duy và luồng trao đổi khóa; không tự mang ràng buộc C++14 hoặc số học 512 bit của Lab01 sang Lab02.
+Khi thiếu thông tin hoặc có mâu thuẫn, hỏi lại ngay trước khi cài/viết phần liên quan. Không tự sửa thiết kế bằng cách chọn ngầm một phương án.
 
-## 5. Lịch chi tiết tuần 1
+## 5. Lịch còn lại từ 05 đến 10 tháng 12
 
-| Ngày | Hà | Nhật | Phong | Phước | Đầu ra chung cuối ngày |
+| Ngày | Nhật | Hà | Phong | Phước | Đầu ra chung |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Đề xuất dữ liệu tài khoản, mật khẩu và phiên. | Đề xuất AES, định dạng bản mã và cách bảo vệ khóa. | Chuẩn bị cấu trúc source/test; đề xuất stack, giao thức và build. | Vẽ luồng chia sẻ, DH, nhận khóa và vòng đời link. | Chốt các quyết định ở mục 4; mỗi người nhận task và giao diện module. |
-| 2 | Dựng module tài khoản và kiểm tra đầu vào. | Dựng module mã hóa/giải mã và fixture file nhỏ. | Hoàn thành APP-01; giúp cả nhóm chạy client/server mẫu. | Dựng module DH với hai phía độc lập và ca kiểm tra đầu tiên. | Bốn module có khung gọi được; request/response và định dạng dữ liệu được ghi lại. |
-| 3 | Cài đăng ký và lưu dữ liệu mật khẩu an toàn. | Hoàn thiện AES; kiểm tra sai khóa và bản mã bị sửa. | Dựng lưu bản mã/metadata, API upload/list với dữ liệu thử. | Hoàn thiện trao đổi khóa và luồng sử dụng khóa phiên thử nghiệm. | Có bản đầu của module; mỗi người ghi quyết định và các vấn đề thực tế cho báo cáo. |
-| 4 | Hoàn thành AUTH-01; test đăng ký trùng, đầu vào lỗi và sai mật khẩu. | Hoàn thành CRYPT-01; bàn giao định dạng/API cho Phong và Phước. | Nối giao diện đăng ký/đăng nhập; ghép upload bản mã và xử lý lỗi. | Ghép DH với mã hóa thử; kiểm tra thất bại khi sai khóa/thông điệp bị sửa. | Nghiệm thu AUTH-01 và CRYPT-01; không gửi file rõ lên server. |
-| 5 | Cài token, xác minh phiên và lớp kiểm tra quyền. | Cài khóa riêng từng ghi chú và luồng lưu/lấy lại khóa. | Hoàn thiện download/delete và kiểm tra quyền cùng Hà. | Hoàn thành SHARE-01; dựng dữ liệu link, hết hạn và thu hồi. | Module chia sẻ có test độc lập; các lỗi tích hợp đã có người xử lý. |
-| 6 | Hoàn thành AUTH-02; kiểm tra token và truy cập chéo tài khoản. | Hoàn thành CRYPT-02; kiểm tra mở lại client và lấy khóa theo thiết kế. | Ghép toàn bộ luồng ghi chú cá nhân; lưu dữ liệu qua restart server. | Tích hợp API tạo/mở/thu hồi link với storage và auth. | Nghiệm thu AUTH-02/CRYPT-02; thao tác cá nhân chạy với module thật. |
-| 7 | Kiểm tra chéo build/storage của Phong; sửa lỗi xác thực. | Kiểm tra chéo DH của Phước; sửa lỗi mã hóa/quản lý khóa. | Hoàn thành APP-02; demo upload → list → download → giải mã → delete. | Kiểm tra chéo AES của Nhật; chạy bản đầu luồng chia sẻ hai client. | Mốc M1: ghi chú cá nhân chạy đầy đủ; có bản nháp phần kỹ thuật đã làm. |
+| 05/12 | Chạy lại AUTH/scaffold, lưu log; bàn giao API/schema và build. | Đọc interface crypto; chuẩn bị câu hỏi KDF/master key và metadata khóa. | Đối chiếu storage/API; đề xuất migration và CLI ghi chú. | Chuẩn bị lựa chọn DH, hợp đồng share; cùng nhóm chốt các điểm mở. | Baseline tái kiểm tra và quyết định tích hợp rõ ràng; phần chưa chốt có câu hỏi cụ thể. |
+| 06/12 | Hỗ trợ schema/kiểm tra quyền, sửa lỗi baseline nếu có. | Cài AES-GCM và test roundtrip/tamper độc lập. | Dựng repository/service ghi chú và route upload/list với fixture. | Cài DH/HKDF sau xác nhận; test hai phía độc lập. | Các module có source đầu tiên và test riêng; không đổi giao thức âm thầm. |
+| 07/12 | Rà AUTH trên note routes, kiểm tra access control. | Nghiệm thu CRYPT-01; cài bọc/mở note key theo thiết kế đã xác nhận. | Hoàn thiện download/delete, CLI và ghép API crypto. | Hoàn thiện bọc khóa chia sẻ, metadata và test lỗi khóa/thông điệp. | AES đạt; CRUD và luồng chia sẻ độc lập có thể ghép. |
+| 08/12 | Chạy regression AUTH và hỗ trợ lỗi ghép client. | Hoàn thiện CRYPT-02; kiểm tra lấy lại khóa khi mở lại client. | Hoàn thiện APP-02, demo luồng ghi chú cá nhân. | Nghiệm thu SHARE-01; dựng route tạo/mở/thu hồi link. | M1: ghi chú cá nhân chạy đủ; khóa và DH có test theo phạm vi đã chốt. |
+| 09/12 | Kiểm tra đúng người nhận/chủ sở hữu ở share routes. | Ghép mở wrapped note key ở client nhận, kiểm tra giải mã file. | Ghép CLI chia sẻ; xử lý xóa ghi chú có link và restart. | Hoàn thiện kiểm tra hết hạn/thu hồi; ghép toàn bộ SHARE-02. | Hai client dùng module thật; lỗi tích hợp có người nhận sửa. |
+| 10/12 | Regression token, tài khoản và truy cập chéo. | Rà dữ liệu rõ/khóa không xuất hiện ở server, sửa lỗi crypto. | Điều phối demo đầy đủ, ghi lệnh và đầu ra thực tế. | Nghiệm thu SHARE-02; test đúng/sau hạn, thu hồi và người nhận sai. | M2: đủ luồng bắt buộc; khóa phạm vi tính năng. |
 
-## 6. Lịch chi tiết tuần 2
+## 6. Lịch kiểm thử và bàn giao từ 11 đến 16 tháng 12
 
-| Ngày | Hà | Nhật | Phong | Phước | Đầu ra chung cuối ngày |
+| Ngày | Nhật | Hà | Phong | Phước | Đầu ra chung |
 | --- | --- | --- | --- | --- | --- |
-| 8 | Test quyền tạo, mở và thu hồi chia sẻ theo chính sách đã chọn. | Ghép cấp khóa ghi chú cho người nhận; kiểm tra giải mã trên client nhận. | Ghép thao tác chia sẻ vào giao diện; xử lý xóa ghi chú có link. | Hoàn thành SHARE-02; kiểm tra hết hạn tại server và thu hồi. | Mốc M2: hai client chia sẻ được; link hết hạn/thu hồi không tải được dữ liệu. |
-| 9 | Test auth lỗi và quyền sở hữu qua các API. | Test file văn bản, PDF/DOCX; sai khóa, sửa bản mã và kiểm tra dữ liệu server. | Test restart, lỗi file/đường dẫn và kịch bản sử dụng đầy đủ. | Test ranh giới hết hạn, sửa link, thu hồi và vòng đời phiên chia sẻ. | Chạy đủ nhóm test bắt buộc; có log lỗi, bước tái hiện và người nhận sửa. |
-| 10 | Sửa lỗi auth; tổng hợp bản báo cáo từ nội dung từng người. | Sửa lỗi crypto; hoàn thiện mô tả và bằng chứng phần mình. | Chạy tích hợp đầy đủ; cập nhật hướng dẫn setup/build/run/test. | Sửa lỗi chia sẻ; chạy lại test bị ảnh hưởng và bổ sung sơ đồ luồng. | Mốc M3: chức năng cơ bản đạt; khóa phạm vi, không thêm tính năng mới. |
-| 11 | Tự build/chạy theo hướng dẫn của Phong trên thư mục sạch. | Tự chạy kịch bản DH/link của Phước. | Tự chạy test auth và truy cập chéo của Hà. | Tự chạy test AES/khóa của Nhật. | Người dự phòng nghiệm thu; lỗi còn lại có mức ảnh hưởng và hạn sửa. |
-| 12 | Ghép DOCX, rà format và nội dung theo đề; xuất PDF nháp. | Rà mô tả AES/quản lý khóa; xác nhận số liệu và giới hạn. | Kiểm tra phiên bản công cụ, các lệnh và cấu trúc bài nộp. | Rà phần DH/URL, sơ đồ và kết quả test; hỗ trợ kiểm tra mục lục. | Mốc M4: PDF đủ nội dung; code/test/hướng dẫn nhất quán; không còn lỗi chặn demo. |
-| 13 | Đọc PDF cuối; kiểm tra bìa, tên/MSSV và bảng đóng góp. | Demo vai người nhận từ client riêng, kiểm tra toàn vẹn file. | Tạo ZIP thử; giải nén ở thư mục mới và làm theo hướng dẫn. | Demo vai người gửi; kiểm tra hết hạn/thu hồi và rà test đóng gói. | Mốc M5: ZIP thử đạt; mọi sửa đổi cuối đã được build và test lại. |
-| 14 | Kiểm tra báo cáo cuối và hỗ trợ lỗi phát sinh. | Rà cuối dữ liệu mẫu, khóa/token và log trước đóng gói. | Đóng gói bản cuối; bàn giao cho người nộp đã được nhóm chọn. | Kiểm tra chéo ZIP, kịch bản demo và xác nhận trạng thái nộp cùng người được phân công. | Dự phòng sửa lỗi; có ZIP sẵn sàng nộp, người nộp và người kiểm tra xác nhận rõ ràng. |
+| 11/12 | Test AUTH sau tích hợp, kiểm tra chéo CRUD của Phong. | Test file rỗng/theo chính sách, file nhị phân, sai khóa và bản mã bị sửa. | Test storage/restart, đường dẫn lỗi, thao tác CLI và quyền sở hữu. | Test URL sửa đổi, ranh giới hết hạn, thu hồi và vòng đời khóa phiên. | Có ma trận test, log và lỗi cần sửa; bắt đầu hoàn thiện nội dung báo cáo. |
+| 12/12 | Sửa lỗi auth/nền tảng; gửi phần báo cáo và lệnh thực tế. | Sửa lỗi crypto; tổng hợp DOCX và yêu cầu minh chứng còn thiếu. | Sửa lỗi CRUD/tích hợp, cập nhật hướng dẫn build/run/test. | Sửa lỗi chia sẻ; gửi sơ đồ và kết quả kiểm thử. | Mỗi người có nội dung kỹ thuật và bằng chứng đúng module. |
+| 13/12 | Tự build/chạy từ bản sạch, kiểm tra chéo hướng dẫn/CLI. | Tự kiểm tra DH/link của Phước; rà nội dung mật mã. | Tự kiểm tra AUTH của Nhật; thử đóng gói trên thư mục mới. | Tự kiểm tra AES/khóa của Hà; đối chiếu checklist yêu cầu. | M3: kiểm tra chéo xong; không còn lỗi chặn luồng bắt buộc. |
+| 14/12 | Rà mô tả AUTH, cấu hình, kết quả test và giới hạn. | Ghép bản cuối, rà format, cập nhật mục lục và xuất PDF. | Rà lệnh build/run và môi trường; xác nhận cấu trúc ZIP. | Rà DH/URL, sơ đồ, tính đúng của kết quả và bảng đóng góp. | M4: PDF đầy đủ, đúng format và khớp source/test. |
+| 15/12 | Chạy regression trên source đóng gói. | Rà PDF cuối; xác nhận không có code/số liệu thiếu căn cứ. | Tạo ZIP thử, giải nén và làm lại đúng hướng dẫn. | Demo hai client, hết hạn/thu hồi; kiểm tra chéo ZIP. | M5: bản sẵn sàng nộp; nhóm chốt người nộp và người kiểm tra. |
+| 16/12 | Hỗ trợ sửa lỗi đã xác định và chạy lại test liên quan. | Chỉnh báo cáo nếu có sửa cuối có bằng chứng. | Đóng gói bản cuối, bàn giao cho người nộp được chọn. | Kiểm tra bản cuối, đối chiếu hạn và trạng thái nộp cùng người được chọn. | Dự phòng sự cố; nếu nộp, lưu xác nhận thực tế. |
 
-Nếu hạn môn học đến trước Ngày 14, điều chỉnh lịch ngay khi biết hạn thực tế. Không mặc định thời điểm đóng cổng là cuối ngày.
+Nếu đến hết 08/12 chưa đạt M1 hoặc đến 10/12 chưa có M2, ưu tiên luồng bắt buộc và người dự phòng hỗ trợ ngay. Không làm thêm giao diện đẹp, link một lần, giới hạn lượt tải hay tự xóa dữ liệu trong lúc luồng cơ bản còn lỗi.
 
-## 7. Kế hoạch kiểm thử và nghiệm thu
+## 7. Phân công kiểm thử
 
-| Nhóm test | Người chính | Người kiểm tra chéo | Các ca tối thiểu |
+| Nhóm test | Người chính | Kiểm tra chéo | Ca nghiệm thu chính |
 | --- | --- | --- | --- |
-| Tài khoản và phiên | Hà | Phong | Đăng ký hợp lệ/trùng/sai đầu vào; đăng nhập đúng/sai; token thiếu, bị sửa, hết hạn; yêu cầu không có quyền. |
-| Mã hóa và toàn vẹn | Nhật | Phước | File trước và sau giải mã trùng byte; file rỗng theo chính sách; sai khóa; thay đổi bản mã/metadata được xác thực; không lưu nội dung rõ ở server. |
-| Quản lý khóa | Nhật | Phước | Khóa riêng từng ghi chú; lưu/lấy lại theo thiết kế; mở lại client; truy cập khóa trái phép bị từ chối; không lộ khóa trong log. |
-| Ghi chú và storage | Phong | Hà | Upload/list/download/delete; ID không tồn tại; đoán ID ghi chú người khác; restart giữ trạng thái đã cam kết; xóa ghi chú vô hiệu hóa link liên quan. |
-| DH và chia sẻ đầu cuối | Phước | Nhật | Hai client tạo/sử dụng khóa phiên; file nhận giải mã đúng; thiếu/sai khóa và thông điệp bị sửa bị từ chối; kết thúc phiên theo thiết kế. |
-| URL tạm thời | Phước | Phong | Link hợp lệ; trước, đúng và sau thời điểm hết hạn; link thu hồi; ID/metadata bị sửa; restart không làm link hết hạn có hiệu lực lại. |
-| Toàn hệ thống | Phong điều phối | Cả nhóm | Từ đăng ký đến chia sẻ/giải mã, hết hạn, thu hồi và xóa; chạy từ bản giải nén sạch theo hướng dẫn. |
+| Tài khoản, JWT, quyền | Nhật | Phong | Đăng ký trùng/sai đầu vào; đăng nhập sai; token sửa/hết hạn/thu hồi; truy cập chéo ghi chú và share thật. |
+| AES và khóa cá nhân | Hà | Phước | File khôi phục trùng byte; sai khóa/tamper/AAD bị từ chối; vòng đời khóa; mở lại client theo thiết kế. |
+| CRUD, storage, CLI | Phong | Nhật | Upload/list/download/delete; ID sai; quyền sở hữu; restart; xóa ghi chú ảnh hưởng link. |
+| DH và link tạm thời | Phước | Hà | Hai client; đúng người nhận; trước/đúng/sau hạn; thu hồi; restart; xử lý metadata sai. |
+| Luồng tổng thể/ZIP | Phong điều phối | Cả nhóm | Làm lại từ thư mục giải nén sạch với cấu hình, source, test và tài liệu được giao. |
 
-Đặt các tập tin hỗ trợ kiểm thử trong `project_02_test/`. Mỗi kết quả cần có lệnh chạy, phiên bản công cụ, đầu vào/điều kiện, kết quả mong đợi, kết quả thực tế và mã lỗi nếu có. Sửa module nào phải chạy lại test liên quan và luồng tích hợp bị ảnh hưởng.
+Test mới đặt trong project_02_test/ và tích hợp CTest. Ghi lệnh, môi trường/phiên bản, kết quả mong đợi/thực tế, mã thoát và commit đang kiểm tra. Không coi cùng bí mật DH là bằng chứng toàn bộ luồng chia sẻ đúng; phải kiểm tra file nhận và các trường hợp bị từ chối.
 
-URL hết hạn hoặc thu hồi ngăn truy cập tiếp từ server; không coi đó là cơ chế lấy lại bản rõ người nhận đã tải và giải mã trước đó.
+Hết hạn/thu hồi ngăn lần truy cập tiếp từ server; không thu lại được bản rõ người nhận đã tải và giải mã.
 
-## 8. Phân công báo cáo
+## 8. Phân công nội dung báo cáo
 
-Chỉ cập nhật [báo cáo DOCX trong project_02_report](../project_02_report/23120037-23120068-23120074-23120154.docx). Giữ format hiện có; không đồng bộ báo cáo vào `docs/`.
+Chỉ sửa [DOCX trong project_02_report/](../project_02_report/23120037-23120068-23120074-23120154.docx). Kế hoạch này chưa sửa báo cáo.
 
-| Người | Các mục chịu trách nhiệm theo khung báo cáo hiện tại | Hạn bàn giao |
+| Người | Nội dung theo khung báo cáo | Hạn |
 | --- | --- | --- |
-| Hà | Mục 1; 3.1–3.2; 6.2; phần thách thức của xác thực. Tổng hợp bản cuối. | Nháp Ngày 7; hoàn thiện Ngày 10; ghép/xuất PDF Ngày 12. |
-| Nhật | Mục 2.4 về khóa; 3.3–3.4; 6.3; phần hạn chế/cải tiến mật mã tương ứng. | Nháp Ngày 7; hoàn thiện Ngày 10; rà cuối Ngày 12. |
-| Phong | Mục 2.1–2.3 và sơ đồ kiến trúc ở 2.5; 3.6; mục 4; môi trường/cách chạy test ở 6.1. | Nháp Ngày 7; hoàn thiện Ngày 10; rà lệnh Ngày 12. |
-| Phước | Sơ đồ chia sẻ ở 2.5; 3.5; 3.7; 6.4–6.5; phần thách thức của chia sẻ. | Nháp Ngày 8; hoàn thiện Ngày 10; rà cuối Ngày 12. |
-| Cả nhóm | 3.8 nếu có kỹ thuật/tối ưu thực tế; mục 5; 6.6–6.7; mục 7–10. Mỗi người gửi nội dung phần mình, Hà tổng hợp. | Nội dung thống nhất Ngày 11; xác nhận bản cuối Ngày 13. |
+| Nhật | 3.1–3.2, 6.2; AUTH, scaffold/build đã làm; cung cấp kiến trúc nền, test và phiên bản thực tế cho Phong/Hà. | Nháp 11/12; hoàn thiện 12/12. |
+| Hà | 2.4, 3.3–3.4, 6.3; quản lý khóa/AES; tổng hợp mục 1 và biên tập DOCX/PDF. | Nháp 11/12; nội dung 12/12; PDF 14/12. |
+| Phong | 2.1–2.3, sơ đồ 2.5, 3.6, mục 4, 6.1; phân biệt scaffold của Nhật với CRUD/tích hợp mình làm. | Nháp 11/12; hoàn thiện 12/12. |
+| Phước | Sơ đồ chia sẻ 2.5; 3.5, 3.7, 6.4–6.5; mô tả DH, vòng đời link và các giới hạn thực tế. | Nháp 11/12; hoàn thiện 12/12. |
+| Cả nhóm | 3.8 nếu có tối ưu đã đo; mục 5, 6.6–6.7, 7–10; Hà tổng hợp, từng tác giả xác nhận. | Xác nhận nội dung 13/12; bản cuối 15/12. |
 
-Không chèn code hoặc ảnh chụp code vào báo cáo. Không bịa công nghệ, đóng góp, số đo, kết quả test hay nguồn tham khảo; chỉ viết đúng phần đã có bằng chứng. Khi thiếu thông tin hoặc phát hiện sai sót, hỏi lại ngay trước khi viết phần liên quan. Bảng đóng góp cuối phản ánh việc thực sự hoàn thành, không sao chép kế hoạch thành kết quả.
+Không chèn code/ảnh code. Không bịa chức năng, kết quả, số đo, phiên bản, đóng góp hoặc nguồn. Thiếu/sai thông tin thì hỏi ngay trước khi viết phần liên quan. Không chuyển kế hoạch hoặc kết quả Lab01 thành thành tích Lab02.
 
-## 9. Phối hợp và xử lý chậm tiến độ
+## 9. Phối hợp hằng ngày
 
-- Chốt giờ cập nhật trong Ngày 1. Mỗi lần cập nhật nêu việc đã xong, lỗi đang vướng, việc sẽ bàn giao và người đang chờ.
-- Mỗi task bàn giao kèm commit, cách build/test, ca lỗi còn mở và người nghiệm thu. Không đánh dấu hoàn thành chỉ vì module biên dịch được.
-- Hà–Phong và Nhật–Phước kiểm tra chéo; khi cần người dự phòng tiếp quản, bàn giao code hiện tại, bước tái hiện lỗi và dữ liệu kiểm thử.
-- Nếu APP-01 chưa đạt cuối Ngày 2, cả nhóm ưu tiên môi trường và giao thức để tránh bốn module không ghép được.
-- Nếu xác thực hoặc AES chưa đạt cuối Ngày 4, người dự phòng hỗ trợ ngay; giảm việc giao diện và bỏ tính năng mở rộng.
-- Nếu vòng đời khóa chưa chốt hoặc SHARE-01 chưa đạt Ngày 5, Nhật và Phước tập trung giải quyết trước khi hoàn thiện URL.
-- Nếu chưa đạt M2 cuối Ngày 8, Ngày 9–10 ưu tiên luồng chia sẻ cơ bản; không làm thêm tính năng tùy chọn.
-- Từ Ngày 11 chỉ sửa lỗi, làm rõ tài liệu và bổ sung kiểm thử cần thiết; mọi thay đổi ảnh hưởng định dạng/giao thức phải được cả nhóm biết và kiểm tra lại.
+- Cập nhật docs/logs/YYYY-MM-DD.md, đủ bốn thành viên; người khác chỉ ghi hoạt động có commit đã xác minh. Phước được ghi thêm quyết định và đầu ra phiên với Agent.
+- Mỗi task bàn giao kèm commit, test/log, điểm cần người khác ghép và lỗi còn mở. Việc chưa commit ghi riêng là thay đổi đang chuẩn bị.
+- Nhật bàn giao nền tảng; Phong điều phối thay đổi CMake, schema, server routing và CLI chung. Không để bốn người sửa các điểm ghép mà không trao đổi.
+- Không chọn ngầm thuật toán hoặc thay đổi API/schema còn mâu thuẫn; hỏi lại trước phần phụ thuộc.
+- Sau 10/12 tập trung sửa lỗi, kiểm thử, báo cáo và đóng gói. Chỉ đổi thiết kế khi cần giải quyết lỗi đã xác định và có xác nhận.
 
-## 10. Checklist đóng gói và nộp bài
+## 10. Checklist bài nộp
 
-- [ ] Xác nhận hạn và giờ đóng cổng trên trang môn học; chọn người nộp và người kiểm tra trạng thái nộp.
-- [ ] Mã nguồn dùng C++, Rust hoặc Go theo lựa chọn đã chốt; có cấu hình và hướng dẫn build tái hiện được.
-- [ ] Hoàn thành đăng ký/đăng nhập, token, mã hóa client, quản lý ghi chú, DH và URL có thời hạn.
-- [ ] Người khác trong nhóm giải nén, build, chạy server/client và chạy test theo tài liệu thành công.
-- [ ] Bộ test và minh chứng đủ bốn nhóm bắt buộc trong đề; lỗi còn tồn tại được mô tả đúng.
-- [ ] Báo cáo DOCX/PDF chỉ cập nhật tại `project_02_report/`; giữ format mẫu, mục lục/số trang đúng, không chứa code.
-- [ ] Báo cáo có công nghệ và phiên bản, kiến trúc/sơ đồ, chi tiết cài đặt, thách thức, kiểm thử và cải tiến tương lai.
-- [ ] Không đưa mật khẩu, token, khóa riêng, dữ liệu thật hoặc các file build tạm vào ZIP.
-- [ ] ZIP tên `23120037-23120068-23120074-23120154.zip`; xác nhận thứ tự MSSV theo danh sách lớp.
-- [ ] ZIP chứa `project_02_source/`, `project_02_report/` và `project_02_test/`; bản PDF Lab01 tham khảo, nếu còn, không được nhầm là báo cáo Lab02 cuối.
-- [ ] Người nộp lưu xác nhận; người kiểm tra đối chiếu đúng file và trạng thái nộp.
+- [ ] Hạn thực tế trên trang môn học được kiểm tra; nhóm chọn người nộp và người kiểm tra.
+- [ ] Source C++17 build được với cấu hình và phiên bản đã ghi; không kèm binary/build tạm.
+- [ ] Đủ xác thực, mã hóa client, CRUD, DH và URL tạm thời; các giới hạn được mô tả đúng.
+- [ ] Chạy lại test và luồng hai client trên source đóng gói; có log thực tế.
+- [ ] Báo cáo PDF đúng format mẫu, đủ mục, không chứa code hoặc kết quả không có căn cứ.
+- [ ] Thư mục project_02_report/ chỉ chứa báo cáo/tài liệu nộp phù hợp; tránh nhầm bản mẫu Lab01 là báo cáo cuối.
+- [ ] Không đưa mật khẩu, token, private key, dữ liệu thật hoặc session thử nghiệm vào bài nộp.
+- [ ] ZIP tên 23120037-23120068-23120074-23120154.zip; xác nhận thứ tự MSSV theo danh sách lớp.
+- [ ] ZIP có project_02_source/, project_02_report/, project_02_test/; người khác giải nén và chạy lại được.
+- [ ] Khi nộp, người nộp lưu xác nhận; người kiểm tra xác nhận đúng file và trạng thái.
 
-Nguồn yêu cầu: [Lab02.pdf](Lab02.pdf). Kế hoạch điều phối được lưu tại `docs/`; các nội dung báo cáo được thực hiện riêng trong `project_02_report/`.
+Nguồn: [đề Lab02](Lab02.pdf), [hiện trạng source](STATUS.md) và xác nhận phân công trong phiên ngày 04/12/2026.

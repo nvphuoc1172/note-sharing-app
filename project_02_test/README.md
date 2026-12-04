@@ -2,6 +2,8 @@
 
 Thư mục này chứa bộ kiểm thử tự động cho ứng dụng chia sẻ ghi chú bảo mật Lab02.
 
+**Rà soát 04/12/2026:** xác nhận source có 14 unit test và 6 integration test. Ghi nhận PASS bên dưới là kết quả do tài liệu của commit `706d8de` báo cáo; phiên rà soát này chưa chạy lại vì môi trường hiện tại thiếu CMake/OpenSSL và toolchain MSYS2 UCRT64. Xem [STATUS.md](../docs/STATUS.md) để phân biệt phạm vi đã đọc source với kết quả chạy thực tế.
+
 ---
 
 ## 1. Cấu trúc tệp kiểm thử hiện tại
@@ -60,6 +62,6 @@ Môi trường đã chạy thực tế:
 
 ### 3.2. Các nhóm kiểm thử chưa triển khai (thuộc phần việc của các thành viên tiếp theo)
 
-- **Mã hóa/giải mã AES & bảo vệ khóa ở client (`CRYPT-01`, `CRYPT-02` — Nhật)**: Chưa triển khai logic mã hóa file và lưu trữ khóa ghi chú.
+- **Mã hóa/giải mã AES & bảo vệ khóa ở client (`CRYPT-01`, `CRYPT-02` — Hà, phân công lại ngày 04/12)**: Chưa triển khai logic mã hóa file và lưu trữ khóa ghi chú.
 - **Quản lý ghi chú upload/list/download/delete (`APP-02` — Phong)**: Đã có bảng `notes` trong SQLite và lớp `AccessControl`, chưa triển khai API và lệnh CLI ghi chú.
 - **Trao đổi khóa Diffie–Hellman & URL chia sẻ có thời hạn (`SHARE-01`, `SHARE-02` — Phước)**: Đã có bảng `share_links` trong SQLite, chưa triển khai giao thức DH và kiểm thử hết hạn/thu hồi link chia sẻ.

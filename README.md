@@ -1,5 +1,7 @@
 # Lab 02 — Ứng dụng chia sẻ ghi chú bảo mật
 
+**Hiện trạng 04/12/2026:** đã có khung C++17/CMake, HTTP server/CLI và module xác thực; AES, CRUD ghi chú, DH và URL chia sẻ chưa có triển khai đầy đủ. Xem [tiến độ và bằng chứng](docs/STATUS.md), [kế hoạch phân công cập nhật](docs/KE_HOACH_LAB02.md) và [hướng dẫn build/test](docs/README.md).
+
 Tài liệu tổng hợp yêu cầu từ [Lab02.pdf](../Lab02.pdf), môn Nhập môn mã hóa mật mã, Bộ môn Công nghệ Tri thức. Đây là yêu cầu của bài tập, không phải danh sách chức năng đã triển khai.
 
 ## 1. Mục tiêu
@@ -63,7 +65,7 @@ Giao diện điều khiển chương trình cần cho phép người dùng:
 - Phải kiểm tra mức độ phù hợp, tính chuẩn hóa và khuyến nghị sử dụng thực tế của thư viện; hiểu cách dùng và cấu hình an toàn.
 - Liệt kê tên, phiên bản thư viện và công cụ trong báo cáo, bao gồm compiler nếu có, chẳng hạn GCC, Clang hoặc MSVC.
 
-**Chưa thống nhất trong nhóm:** ngôn ngữ, thư viện, cách lưu trữ dữ liệu, quản lý khóa và luồng chia sẻ cụ thể. Tài liệu này không mặc định lựa chọn các phương án đó.
+**Baseline đã chốt:** C++17 CLI, demo Windows/MSYS2 UCRT64, CMake và OpenSSL; HTTP/JSON/SQLite đã có trong source. Kịch bản thiết kế là người nhận có tài khoản, không bắt buộc hai bên online cùng lúc. Thuật toán DH cụ thể, KDF và giao thức bảo vệ khóa phía client vẫn cần xác nhận; các khác biệt giữa thiết kế và triển khai được ghi trong [STATUS.md](docs/STATUS.md).
 
 ## 4. Yêu cầu kiểm thử
 

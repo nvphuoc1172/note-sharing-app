@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-This repository has no source implementation yet. Confirmed baseline decisions:
+This repository contains the C++17/CMake client-server scaffold, authentication, session revocation, access control, SQLite storage foundations, and authentication tests. Note encryption, note CRUD, and sharing currently have interface/schema foundations only. See [docs/STATUS.md](docs/STATUS.md) for evidence and verification limits. Confirmed baseline decisions:
 
 - **Language & interface:** C++17 command-line interface (CLI), primary demo target on Windows.
 - **Toolchain & build:** MSYS2 (`UCRT64`) with GCC, CMake, and OpenSSL 3.x (details tracked in [docs/DESIGN.md](docs/DESIGN.md)).
@@ -43,7 +43,15 @@ Notes may be arbitrary files; a note editor is unnecessary. Keep fixtures small 
 
 ## Build, Test, and Development Commands
 
-No build system, dependencies, test runner, or application commands exist yet. After selecting tooling, document setup, build, startup, and test commands in `docs/README.md`, including supported operating systems and tool versions.
+Build and run tests from the repository root using the configured C++17/OpenSSL toolchain:
+
+```sh
+cmake -S project_02_source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+ctest --test-dir build --output-on-failure -V
+```
+
+Targets are `note_server`, `note_cli`, `auth_unit_tests`, and `auth_integration_tests`. Setup, server configuration, CLI usage, and reported tool versions are documented in `docs/README.md`. Verify the actual environment before claiming a successful build or test run.
 
 Current repository checks:
 
@@ -56,7 +64,7 @@ Follow the chosen language's standard formatter and record its command in `docs/
 
 ## Testing Guidelines
 
-No testing framework or numerical coverage target has been selected. Use descriptive test names, for example `expired_share_is_rejected`, adapted to the runner's conventions.
+The current suite uses `project_02_test/test_framework.hpp`, a local C++ test runner integrated with CTest, rather than the doctest option in the initial design. It contains 14 authentication unit cases and 6 integration cases. No numerical coverage target has been selected. Use descriptive test names, for example `expired_share_is_rejected`.
 
 Cover registration/login success and failure, authorization, encryption/decryption, ciphertext tampering, key protection, expired and revoked links, and Diffie-Hellman session-key exchange. Include reproducible client-server integration tests. Record actual commands and results; distinguish untested behavior from verified behavior.
 
