@@ -9,6 +9,8 @@ download/
 privatekey/
 !openssl/bin/
 !openssl/bin/*
+!docs/logs/
+!docs/logs/*
 
 # User-specific files
 *.rsuser
@@ -17,6 +19,8 @@ privatekey/
 *.userosscache
 *.sln.docstates
 *.env
+
+
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

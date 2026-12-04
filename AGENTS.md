@@ -2,9 +2,12 @@
 
 ## Project Structure & Module Organization
 
-This repository has no implementation yet. The application will use a command-line interface (CLI), as confirmed by the user. The programming language (C++, Rust, or Go) and tooling remain team decisions.
+This repository has no source implementation yet. Confirmed baseline decisions:
 
-Store supporting project documentation in `docs/`, including plans, diagrams, and development instructions. Create and update reports only in `project_02_report/`; do not update or synchronize report copies in `docs/`. Keep `AGENTS.md` at the repository root as contributor instructions.
+- **Language & interface:** C++17 command-line interface (CLI), primary demo target on Windows.
+- **Toolchain & build:** MSYS2 (`UCRT64`) with GCC, CMake, and OpenSSL 3.x (details tracked in [docs/DESIGN.md](docs/DESIGN.md)).
+
+Store supporting project documentation in `docs/`, including plans, design specs, diagrams, daily logs (`docs/logs/YYYY-MM-DD.md`), and development instructions. Create and update reports only in `project_02_report/`; do not update or synchronize report copies in `docs/`. Keep `AGENTS.md` at the repository root as contributor instructions.
 
 Use `docs/Lab01-report-original.docx` as the writing and presentation reference for Lab02. Preserve its formatting and layout while adapting the subject matter to Lab02 requirements. The authoritative editable Lab02 report is `project_02_report/23120037-23120068-23120074-23120154.docx`. Its body currently contains headings only; add implementation claims and results only when supported by evidence.
 
@@ -15,6 +18,21 @@ Use the assignment's submission layout when implementation begins:
 - `project_02_report/`: editable reports and final PDF exports, maintained directly in this directory.
 
 Notes may be arbitrary files; a note editor is unnecessary. Keep fixtures small and synthetic. Avoid committing generated binaries, local databases, or temporary decrypted files.
+
+## General Collaboration Rules
+
+- **Ask when anything is missing or unclear; never act on assumptions.** Before making unconfirmed technical choices, filling gaps, inventing details, or taking actions outside confirmed scope, ask the user directly. Only proceed independently on work backed by explicitly confirmed requirements or verified repository evidence.
+
+## Daily Team Log Rules
+
+- Maintain one daily log file per calendar day under `docs/logs/YYYY-MM-DD.md` (for example `docs/logs/2026-12-03.md`).
+- Structure every daily log with a dedicated section for each of the four team members:
+    - Nguyễn Thanh Khánh Hà (`23120037`)
+    - Lê Nguyễn Minh Nhật (`23120068`)
+    - Nguyễn Văn Phước (`23120074`)
+    - Nguyễn Thanh Phong (`23120154`)
+- **Other members (Hà, Nhật, Phong):** Update their daily entries strictly from verified git commits in the repository (citing commit hash and factual summary). If a member has no commits for that date, state explicitly that no commits were recorded rather than inventing activity.
+- **Nguyễn Văn Phước (`23120074`, repository owner):** Record verified work and key chat outputs/decisions from sessions between Phước and the Agent, in addition to any git commits.
 
 ## Report Writing Rules
 
