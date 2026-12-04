@@ -1,0 +1,24 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "noteshare/auth/jwt_manager.hpp"
+#include "noteshare/auth/password_hasher.hpp"
+
+namespace noteshare::server {
+
+struct ServerConfig {
+    std::string host = "127.0.0.1";
+    int port = 8080;
+    std::string db_path = "data/noteshare_server.db";
+    std::string jwt_secret;
+    std::string password_pepper;
+    std::int64_t token_ttl_seconds = auth::JwtManager::kDefaultTtlSeconds;
+    int pbkdf2_iterations = auth::PasswordHasher::kDefaultIterations;
+    bool using_dev_fallback_secrets = false;
+
+    static ServerConfig from_environment();
+};
+
+}  // namespace noteshare::server

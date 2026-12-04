@@ -433,3 +433,14 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Lab02 CMake build directories, binaries, local SQLite databases, and CLI sessions
+build/
+cmake-build-*/
+.noteshare/
+*.exe
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3

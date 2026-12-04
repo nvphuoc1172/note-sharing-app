@@ -1,0 +1,137 @@
+# Hướng dẫn Cài đặt, Build, Chạy và Phát triển (Lab02)
+
+Tài liệu định hướng công cụ, biên dịch và quy trình làm việc nhóm 4 người cho ứng dụng chia sẻ ghi chú bảo mật bằng **C++17**.
+
+---
+
+## 1. Hệ điều hành hỗ trợ và Phiên bản công cụ
+
+Dự án sử dụng **CMake** và các thư viện chuẩn đa nền tảng, hỗ trợ phát triển và kiểm thử trên:
+
+- **Windows 10/11 (x64)** — môi trường chuẩn của nhóm qua **MSYS2 UCRT64**.
+- **Linux (Ubuntu 22.04/24.04, Debian,WSL2)** — qua `apt` (`g++`, `cmake`, `ninja-build`, `libssl-dev`).
+- **macOS** — qua Homebrew (`cmake`, `ninja`, `openssl@3`).
+
+### Bảng công cụ & thư viện đã xác minh trên môi trường phát triển
+
+| Thành phần | Tên công cụ / Thư viện | Phiên bản đã xác minh | Vai trò trong dự án |
+| --- | --- | --- | --- |
+| Trình biên dịch C/C++ | GCC (`mingw-w64-ucrt-x86_64-gcc`) | `16.2.0` (chuẩn `-std=c++17`) | Biên dịch mã nguồn C11/C++17 |
+| Công cụ cấu hình build | CMake (`mingw-w64-ucrt-x86_64-cmake`) | `4.5.1` (yêu cầu tối thiểu `>= 3.16`) | Quản lý target đa nền tảng và CTest |
+| Trình điều phối build | Ninja (`mingw-w64-ucrt-x86_64-ninja`) | `1.13.2` | Tăng tốc biên dịch song song |
+| Thư viện mật mã | OpenSSL (`libcrypto`) | `4.1.1` (tương thích `>= 3.0.0`) | CSPRNG, HMAC-SHA256, PBKDF2, AES-GCM, DH |
+| Cơ sở dữ liệu nhúng | SQLite3 (C amalgamation nhúng sẵn) | `3.47.2` | Lưu trữ tài khoản, token thu hồi, ghi chú, link chia sẻ |
+| Thư viện HTTP | `cpp-httplib` (single-header nhúng sẵn) | `0.18.3` | Giao tiếp HTTP REST Client–Server |
+| Thư viện JSON | `nlohmann/json` (single-header nhúng sẵn) | `3.11.3` | Đóng gói/giải mã bản tin API và JWT claims |
+
+> Ba thư viện `SQLite3`, `cpp-httplib` và `nlohmann/json` đã được đặt sẵn trong `project_02_source/third_party/`, nên các thành viên trong nhóm chỉ cần cài đặt trình biên dịch C++17, CMake và OpenSSL.
+
+---
+
+## 2. Cài đặt môi trường cho thành viên mới
+
+### 2.1. Trên Windows (MSYS2 UCRT64 — Khuyến nghị cho cả nhóm)
+
+1. Cài đặt MSYS2 qua `winget` trên PowerShell:
+   ```powershell
+   winget install -e --id MSYS2.MSYS2
+   ```
+2. Cài đặt bộ công cụ biên dịch UCRT64 và OpenSSL:
+   ```powershell
+   C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-openssl
+   ```
+3. *(Tùy chọn tiện lợi)* Thêm `C:\msys64\ucrt64\bin` lên đầu biến môi trường `Path` của User trên Windows. Lưu ý đặt **trước** các bản MinGW 32-bit cũ (như `C:\MinGW\bin`) nếu máy từng cài trước đó. Nếu chưa thêm vào `Path`, có thể chạy mọi lệnh qua `C:\msys64\msys2_shell.cmd -defterm -here -no-start -ucrt64 -c "<lệnh>"`.
+
+### 2.2. Trên Ubuntu / Debian / WSL2
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build libssl-dev
+```
+
+---
+
+## 3. Lệnh Cấu hình và Biên dịch (Build)
+
+Chạy tại thư mục gốc repository (`d:\note-sharing-app`):
+
+### Cách 1: Khi đã có `C:\msys64\ucrt64\bin` trong `PATH` (hoặc trên Linux/WSL)
+
+```powershell
+cmake -S project_02_source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j4
+```
+
+### Cách 2: Gọi trực tiếp qua MSYS2 UCRT64 Launcher trên PowerShell (không cần sửa `PATH` hệ thống)
+
+```powershell
+C:\msys64\msys2_shell.cmd -defterm -here -no-start -ucrt64 -c "cmake -S project_02_source -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4"
+```
+
+Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực thi:
+
+- `build/note_server.exe` (hoặc `build/note_server` trên Linux): Máy chủ HTTP lưu trữ dữ liệu và xác thực.
+- `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng.
+- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực và kiểm soát quyền.
+- `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp Client–Server.
+
+---
+
+## 4. Lệnh Khởi động Server và Sử dụng CLI
+
+### 4.1. Khởi động máy chủ (`note_server`)
+
+Thiết lập khóa bí mật qua biến môi trường và chạy server (mặc định lắng nghe `127.0.0.1:8080`, dùng `--host 0.0.0.0` nếu demo qua mạng LAN):
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+$env:NOTESHARE_JWT_SECRET = "thay-bang-khoa-bi-mat-toi-thieu-32-ky-tu-2026"
+$env:NOTESHARE_PASSWORD_PEPPER = "thay-bang-chuoi-pepper-bi-mat-phia-server"
+
+.\build\note_server.exe --host 127.0.0.1 --port 8080 --db data/noteshare_server.db --token-ttl 3600
+```
+
+### 4.2. Thao tác xác thực qua CLI (`note_cli`)
+
+Mở cửa sổ PowerShell thứ hai. Sử dụng cờ `--profile <tên>` để giả lập nhiều người dùng độc lập (`alice`, `bob`) ngay trên cùng một máy mà không ghi đè token của nhau:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+
+# Kiểm tra kết nối tới server
+.\build\note_cli.exe ping
+
+# Đăng ký và đăng nhập cho người dùng thứ nhất (profile: alice)
+.\build\note_cli.exe --profile alice register alice MatKhauManh_2026!
+.\build\note_cli.exe --profile alice login alice MatKhauManh_2026!
+.\build\note_cli.exe --profile alice whoami
+
+# Đăng ký và đăng nhập độc lập cho người dùng thứ hai (profile: bob)
+.\build\note_cli.exe --profile bob register bob MatKhauKhac_2026!
+.\build\note_cli.exe --profile bob login bob MatKhauKhac_2026!
+
+# Đăng xuất và thu hồi token trên server
+.\build\note_cli.exe --profile alice logout
+```
+
+---
+
+## 5. Chạy Bộ Kiểm thử Tự động
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
+ctest --test-dir build --output-on-failure -V
+```
+
+Chi tiết các ca kiểm thử, kết quả thực tế đã xác minh và phạm vi các phần chưa triển khai được ghi tại [project_02_test/README.md](../project_02_test/README.md).
+
+---
+
+## 6. Quy ước Mã nguồn, Định dạng và Phối hợp 4 Thành viên
+
+- **Định dạng mã nguồn (Formatter)**: Sử dụng 4 dấu cách (không dùng tab), giới hạn độ dài dòng hợp lý ~100 ký tự, đặt tên `snake_case` cho hàm/biến (`expires_at`, `note_id`, `verify_token`) và `PascalCase` cho kiểu dữ liệu (`AuthService`, `AccessControl`). Khi cài `mingw-w64-ucrt-x86_64-clang-tools-extra`, có thể chạy:
+  ```powershell
+  clang-format -i -style="{BasedOnStyle: Google, IndentWidth: 4, ColumnLimit: 100}" project_02_source/include/noteshare/*/*.hpp project_02_source/src/*/*.cpp
+  ```
+- **Cảnh báo biên dịch**: Mọi mã nguồn mới của nhóm trong `project_02_source/` và `project_02_test/` phải biên dịch sạch với `-Wall -Wextra -Wpedantic` (trên GCC/Clang) hoặc `/W4` (trên MSVC).
+- **Hợp đồng tích hợp giữa 4 thành viên**: Xem chi tiết bảng cơ sở dữ liệu, mã lỗi, đơn vị thời gian UTC Unix seconds và điểm gắn route tại [ARCHITECTURE_AND_API.md](ARCHITECTURE_AND_API.md).
