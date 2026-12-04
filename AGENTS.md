@@ -26,6 +26,7 @@ Notes may be arbitrary files; a note editor is unnecessary. Keep fixtures small 
 ## Daily Team Log Rules
 
 - Maintain one daily log file per calendar day under `docs/logs/YYYY-MM-DD.md` (for example `docs/logs/2026-12-03.md`).
+- Daily logs are local-only and must remain ignored by Git. Do not stage, commit, force-add, or add ignore exceptions for files under `docs/logs/`. The automatic staging rule excludes daily logs; removing previously tracked logs from the index must preserve their local copies.
 - Structure every daily log with a dedicated section for each of the four team members:
     - Nguyễn Thanh Khánh Hà (`23120037`)
     - Lê Nguyễn Minh Nhật (`23120068`)
