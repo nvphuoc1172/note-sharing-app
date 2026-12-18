@@ -2,6 +2,8 @@
 
 Tài liệu định hướng công cụ, biên dịch và quy trình làm việc nhóm 4 người cho ứng dụng chia sẻ ghi chú bảo mật bằng **C++17**.
 
+Tham khảo [đề xuất DH và lưu trữ khóa](DH_KEY_STORAGE.md) khi thảo luận SHARE/CRYPT; các lựa chọn đang mở cần được nhóm xác nhận trước khi triển khai.
+
 ---
 
 ## 1. Hệ điều hành hỗ trợ và Phiên bản công cụ
