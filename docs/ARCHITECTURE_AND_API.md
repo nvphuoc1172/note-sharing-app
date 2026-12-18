@@ -108,8 +108,18 @@ project_02_source/
 | Phương thức & Đường dẫn | Yêu cầu Header | Request Body | Response `data` (`2xx`) |
 | --- | --- | --- | --- |
 | `GET /api/v1/health` | Không | Không | `{"status": "healthy"}` (`200`) |
-| `POST /api/v1/auth/register` | Không | `{"username": "...", "password": "..."}` | `{"user_id": 1, "username": "...", "created_at": 1700000000}` (`201`) |
-| `POST /api/v1/auth/login` | Không | `{"username": "...", "password": "..."}` | `{"user": {...}, "access_token": "<jwt>", "issued_at": ..., "expires_at": ...}` (`200`) |
+| `POST /api/v1/auth/kdf-params` | Không | `{"username": "..."}` | `{"kdf_salt": "<b64url>", "kdf_iterations": 210000}` (`200`; trả pseudo-salt cho username không tồn tại) |
+| `POST /api/v1/auth/register` | Không | `{"username", "password", ["kdf_salt", "kdf_iterations", "dh_public_key", "encrypted_dh_private_key"]}` | `{"user_id": 1, "username": "...", "created_at": ...}` (`201`) |
+| `POST /api/v1/auth/login` | Không | `{"username": "...", "password": "..."}` | `{"user": {...}, "access_token": "<jwt>", "issued_at": ..., "expires_at": ..., "key_bundle": {...}}` (`200`) |
 | `POST /api/v1/auth/logout` | `Authorization: Bearer <jwt>` | `{}` | `{"revoked": true}` (`200`) |
 | `GET /api/v1/auth/me` | `Authorization: Bearer <jwt>` | Không | `{"user_id": 1, "username": "...", "issued_at": ..., "expires_at": ...}` (`200`) |
 | `GET /api/v1/users/{id}/account` | `Authorization: Bearer <jwt>` | Không | `{"user_id": 1, "username": "...", "expires_at": ...}` (`200` nếu đúng chủ sở hữu, `403` nếu khác user) |
+| `GET /api/v1/users/{username}/public-key` | `Authorization: Bearer <jwt>` | Không | `{"user_id": 2, "username": "bob", "dh_public_key": "<b64url>"}` (`200`) |
+| `POST /api/v1/notes` | `Authorization: Bearer <jwt>` | `{"note_id", "original_filename", "file_size", "owner_wrapped_key", "encrypted_blob"}` | `{"note_id", "owner_user_id", "original_filename", "file_size", "created_at", "updated_at"}` (`201`) |
+| `GET /api/v1/notes` | `Authorization: Bearer <jwt>` | Không | `{"notes": [...]}` (`200`) |
+| `GET /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | Metadata ghi chú + `owner_wrapped_key` + `encrypted_blob` (`200`, chỉ chủ sở hữu) |
+| `DELETE /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | `{"note_id": "...", "deleted": true}` (`200`, chỉ chủ sở hữu; xóa `.bin` và cascade `share_links`) |
+| `POST /api/v1/shares` | `Authorization: Bearer <jwt>` | `{"note_id", "recipient_username", "eph_public_key", "share_salt", "wrapped_note_key", "expires_at"}` | `{"share_id", "share_path", "note_id", "recipient_username", "expires_at", "status": "active", ...}` (`201`) |
+| `GET /api/v1/shares` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`) |
+| `GET /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | Metadata chia sẻ + `eph_public_key`, `share_salt`, `wrapped_note_key`, `encrypted_blob` (`200`, chỉ đúng người nhận; `403` sai người nhận; `410` hết hạn/thu hồi) |
+| `DELETE /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | `{"share_id": "...", "revoked": true, "revoked_at": ...}` (`200`, chỉ chủ sở hữu) |

@@ -6,9 +6,15 @@
 #include <string>
 
 #include "noteshare/common/error.hpp"
+#include "noteshare/crypto/key_manager.hpp"
 
 namespace noteshare::client {
 
+/**
+ * Local CLI session metadata. Never stores plaintext passwords, master_key,
+ * or unwrapped private keys on disk; key_bundle only contains kdf_salt,
+ * dh_public_key, and master-key-wrapped encrypted_dh_private_key.
+ */
 struct StoredSession {
     std::string server_url;
     std::int64_t user_id = 0;
@@ -16,13 +22,9 @@ struct StoredSession {
     std::string access_token;
     std::int64_t issued_at = 0;
     std::int64_t expires_at = 0;
+    crypto::UserKeyBundle key_bundle;
 };
 
-/**
- * Manages local CLI authentication tokens on disk.
- * Supports named profiles (--profile alice / --profile bob) so multiple users
- * can be demonstrated and tested concurrently on a single workstation.
- */
 class SessionStore {
 public:
     explicit SessionStore(std::filesystem::path session_file_path);

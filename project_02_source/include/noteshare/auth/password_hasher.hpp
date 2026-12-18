@@ -43,6 +43,14 @@ public:
      */
     void perform_dummy_verify(std::string_view password) const;
 
+    /**
+     * Derives a deterministic pseudo-salt keyed by server_pepper_ for unknown
+     * usernames so pre-login KDF salt lookups do not reveal account existence.
+     */
+    std::vector<std::uint8_t> derive_deterministic_salt(
+        std::string_view context,
+        std::size_t salt_bytes = kSaltBytes) const;
+
 private:
     common::Result<std::vector<std::uint8_t>> derive_key(
         std::string_view password,

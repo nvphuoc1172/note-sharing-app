@@ -129,4 +129,27 @@ void PasswordHasher::perform_dummy_verify(std::string_view password) const {
     }
 }
 
+std::vector<std::uint8_t> PasswordHasher::derive_deterministic_salt(
+    std::string_view context,
+    std::size_t salt_bytes) const {
+    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+    unsigned int digest_len = 0;
+    unsigned char* ok = HMAC(
+        EVP_sha256(),
+        server_pepper_.data(),
+        static_cast<int>(server_pepper_.size()),
+        reinterpret_cast<const unsigned char*>(context.data()),
+        context.size(),
+        digest.data(),
+        &digest_len);
+    std::vector<std::uint8_t> out(salt_bytes, 0);
+    if (ok != nullptr && digest_len >= salt_bytes) {
+        for (std::size_t i = 0; i < salt_bytes; ++i) {
+            out[i] = digest[i];
+        }
+    }
+    OPENSSL_cleanse(digest.data(), digest.size());
+    return out;
+}
+
 }  // namespace noteshare::auth

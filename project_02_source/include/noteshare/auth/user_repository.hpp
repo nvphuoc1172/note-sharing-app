@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "noteshare/common/error.hpp"
+#include "noteshare/crypto/key_manager.hpp"
 #include "noteshare/storage/database.hpp"
 
 namespace noteshare::auth {
@@ -17,6 +18,7 @@ struct UserRecord {
     std::vector<std::uint8_t> password_hash;
     std::vector<std::uint8_t> password_salt;
     int kdf_iterations = 0;
+    crypto::UserKeyBundle key_bundle;
     std::int64_t created_at = 0;
 };
 
@@ -33,7 +35,8 @@ public:
         const std::vector<std::uint8_t>& password_hash,
         const std::vector<std::uint8_t>& password_salt,
         int kdf_iterations,
-        std::int64_t created_at);
+        std::int64_t created_at,
+        const crypto::UserKeyBundle& key_bundle = {});
 
     common::Result<std::optional<UserRecord>> find_by_username(
         const std::string& username);

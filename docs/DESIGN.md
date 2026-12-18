@@ -11,10 +11,10 @@ Tài liệu này ghi nhận các quyết định thiết kế ban đầu (Ngày 
 | Hạng mục | Quyết định | Ghi chú |
 | --- | --- | --- |
 | Ngôn ngữ | **C++17** | Chuẩn hóa trên toàn bộ `project_02_source/` và `project_02_test/`. |
-| Giao diện | **CLI** (subcommand) | Hai file thực thi: `note_server.exe` và `note_client.exe`. |
+| Giao diện | **CLI** (subcommand) | Hai file thực thi: `note_server.exe` và `note_cli.exe`. |
 | Hệ điều hành demo chính | **Windows** | Chạy trên cùng máy (`127.0.0.1`) hoặc mạng nội bộ (LAN). |
-| Toolchain cài đặt | **MSYS2 (UCRT64)** | Dùng GCC (`g++`), CMake và OpenSSL 3.x qua `pacman`. Phiên bản cụ thể sẽ ghi nhận lại sau khi cài đặt thực tế. |
-| Thư viện mật mã | **OpenSSL 3.x** | Dùng duy nhất OpenSSL cho AES, KDF, HMAC/JWT, DH, HKDF, CSPRNG (`RAND_bytes`) và xóa bộ nhớ (`OPENSSL_cleanse`). |
+| Toolchain cài đặt | **MSYS2 (UCRT64)** | Đã xác minh trên máy: GCC `16.2.0`, CMake `4.5.1`, Ninja `1.13.2`, OpenSSL `4.1.1` (tương thích `>= 3.0.0`). |
+| Thư viện mật mã | **OpenSSL >= 3.0** | Đã xác minh trên OpenSSL `4.1.1` cho AES-256-GCM, PBKDF2, HMAC/JWT, X25519, HKDF-SHA256, CSPRNG (`RAND_bytes`) và xóa bộ nhớ (`OPENSSL_cleanse`). |
 | Mạng Client–Server | **`cpp-httplib`** (header-only) | HTTP/REST qua Winsock2; phù hợp trực tiếp với URL tạm thời. |
 | Định dạng dữ liệu API | **`nlohmann/json`** (header-only) | Trao đổi JSON và metadata. |
 | Lưu trữ phía server | **SQLite3** (amalgamation) + thư mục `blobs/` | SQLite lưu metadata (`users`, `notes`, `shares`); file nhị phân mã hóa lưu tại `blobs/<note_id>.bin`. |
@@ -92,7 +92,7 @@ Hệ thống gồm hai thành phần độc lập giao tiếp qua HTTP/REST:
 
 ### 5.1. Kịch bản chia sẻ (Đã chốt)
 - Người nhận phải có tài khoản và đăng nhập vào hệ thống; **không yêu cầu người gửi và người nhận online cùng lúc**.
-- Thuật toán DH cụ thể trong OpenSSL 3.x: `[CHƯA CHỐT — chọn X25519 (ECDH) hay classic DH-2048 (RFC 3526)]`.
+- Thuật toán DH trong OpenSSL: **X25519 (ECDH trên Curve25519, RFC 7748)** — khóa thô cố định 32 byte, thời gian hằng, loại trừ bí mật chia sẻ toàn 0 (`all-zero`).
 
 ### 5.2. Luồng trao đổi khóa phiên & Tạo URL tạm thời
 1. **Alice (người gửi)** đăng nhập, mở bọc `note_key` của ghi chú cần chia sẻ.
@@ -164,7 +164,8 @@ note_client open     --url <share_url> --out <path>
 
 ---
 
-## 7. Các điểm còn cần xác nhận (`[CHƯA CHỐT]`)
-1. **Thuật toán DH trong OpenSSL 3.x:** dùng **X25519** (ECDH chuẩn hiện đại, khóa 32 byte gọn nhẹ) hay **DH-2048** cổ điển (RFC 3526)?
-2. **KDF của `master_key` phía client và cách tách mật khẩu xác thực:** `[CHƯA CHỐT]`. AUTH phía server đã có PBKDF2-HMAC-SHA256; cần xác nhận riêng giao thức client trước khi triển khai CRYPT-02. Việc tách salt/ngữ cảnh không được tự coi là bằng chứng server không thể dẫn xuất khóa từ dữ liệu nó nhận.
-3. **Phiên bản công cụ thực tế:** ghi nhận sau khi cài đặt MSYS2 (`UCRT64`) và chạy kiểm tra phiên bản GCC, CMake, OpenSSL trên máy.
+## 7. Các quyết định kỹ thuật đã chốt khi triển khai
+1. **Thuật toán DH (`SHARE-01`):** dùng **X25519** (`EVP_PKEY_X25519`, khóa thô 32 byte, RFC 7748) kết hợp `HKDF-SHA256` (`info = "noteshare-v1:share:<note_id>:<canonical_recipient>"`) và `AES-256-GCM` bọc `note_key`.
+2. **Tách `master_key` và mật khẩu xác thực phía client (`CRYPT-02`):** client chạy `master_secret = PBKDF2-HMAC-SHA256(raw_password, kdf_salt, 210000, 32)` rồi tách qua `HKDF-SHA256` thành hai khóa độc lập 32 byte: `master_key` (`info = "noteshare-v1:master-key"`, không bao giờ rời client) và `auth_key` (`info = "noteshare-v1:auth-key"`, mã hóa Base64URL gửi lên server để băm lại bằng server pepper + PBKDF2). Pre-login dùng `POST /api/v1/auth/kdf-params` (trả pseudo-salt tất định theo `server_pepper` cho tài khoản không tồn tại để chống dò username).
+3. **Hợp đồng API, lưu trữ và binary:** thống nhất tiền tố `/api/v1/...`, hai file thực thi `note_server` và `note_cli`, và lưu bản mã định dạng `NSEC` v1 ra thư mục `blobs/<note_id>.bin` kết hợp metadata trong SQLite3 (`users`, `revoked_tokens`, `notes`, `share_links`).
+4. **Phiên bản công cụ đã xác minh thực tế:** GCC `16.2.0` (MSYS2 UCRT64), CMake `4.5.1`, Ninja `1.13.2`, OpenSSL `4.1.1`, SQLite `3.47.2`, `cpp-httplib 0.18.3`, `nlohmann/json 3.11.3`.

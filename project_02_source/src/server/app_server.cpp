@@ -4,14 +4,15 @@
 #include <utility>
 
 #include "noteshare/common/protocol.hpp"
+#include "noteshare/crypto/note_crypto.hpp"
 #include "noteshare/server/auth_routes.hpp"
+#include "noteshare/server/note_routes.hpp"
+#include "noteshare/server/share_routes.hpp"
 
 namespace noteshare::server {
 
 namespace {
 
-// Local-only fallback development secrets (explicitly flagged at startup when
-// NOTESHARE_JWT_SECRET or NOTESHARE_PASSWORD_PEPPER is not set in environment).
 constexpr const char* kDevFallbackJwtSecret =
     "dev-only-noteshare-hs256-jwt-secret-change-in-env-2026";
 constexpr const char* kDevFallbackPepper =
@@ -42,6 +43,10 @@ ServerConfig ServerConfig::from_environment() {
 
 AppServer::~AppServer() {
     stop();
+    if (cleanup_temp_blobs_dir_ && !blobs_dir_.empty()) {
+        std::error_code ec;
+        std::filesystem::remove_all(blobs_dir_, ec);
+    }
 }
 
 common::Result<std::unique_ptr<AppServer>> AppServer::create(
@@ -66,6 +71,21 @@ common::Result<std::unique_ptr<AppServer>> AppServer::create(
 
     std::unique_ptr<AppServer> server(new AppServer());
     server->config_ = config;
+    if (!config.blobs_dir.empty()) {
+        server->blobs_dir_ = config.blobs_dir;
+    } else if (config.db_path == ":memory:") {
+        auto id_res = crypto::AesGcmNoteCryptoEngine::generate_note_id();
+        const std::string suffix = id_res ? id_res.value() : "default";
+        server->blobs_dir_ =
+            std::filesystem::temp_directory_path() / ("noteshare_mem_blobs_" + suffix);
+        server->cleanup_temp_blobs_dir_ = true;
+    } else {
+        const std::filesystem::path db_p(config.db_path);
+        server->blobs_dir_ = db_p.has_parent_path() && !db_p.parent_path().empty()
+                                 ? (db_p.parent_path() / "blobs")
+                                 : std::filesystem::path("blobs");
+    }
+
     server->db_ = std::move(db_res.value());
     server->user_repo_ = std::make_shared<auth::UserRepository>(server->db_);
 
@@ -76,6 +96,13 @@ common::Result<std::unique_ptr<AppServer>> AppServer::create(
         server->user_repo_, std::move(hasher), std::move(jwt), clock);
     server->access_control_ =
         std::make_shared<access_control::AccessControl>(server->auth_service_);
+
+    server->note_repo_ = std::make_shared<notes::NoteRepository>(server->db_, server->blobs_dir_);
+    server->note_service_ = std::make_shared<notes::NoteService>(server->note_repo_, clock);
+
+    server->share_repo_ = std::make_shared<sharing::ShareRepository>(server->db_);
+    server->share_service_ = std::make_shared<sharing::ShareService>(
+        server->share_repo_, server->note_repo_, server->user_repo_, clock);
 
     server->configure_routes();
     return common::Result<std::unique_ptr<AppServer>>::ok(std::move(server));
@@ -91,11 +118,9 @@ void AppServer::configure_routes() {
             send_json_success(res, 200, {{"status", "healthy"}});
         });
 
-    // Member 1 (Ha): User Authentication & Access Control routes
     register_auth_routes(http_, auth_service_, access_control_);
-
-    // Member 3 (Phong - APP-02): register_note_routes(http_, db_, access_control_)
-    // Member 4 (Phuoc - SHARE-02): register_share_routes(http_, db_, access_control_)
+    register_note_routes(http_, note_service_, access_control_);
+    register_share_routes(http_, share_service_, access_control_);
 
     http_.set_error_handler([](const httplib::Request&, httplib::Response& res) {
         if (res.body.empty()) {

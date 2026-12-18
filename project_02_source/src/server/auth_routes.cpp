@@ -1,8 +1,10 @@
 #include "noteshare/server/auth_routes.hpp"
 
 #include <charconv>
+#include <optional>
 #include <string>
 
+#include "noteshare/common/encoding.hpp"
 #include "noteshare/common/protocol.hpp"
 
 namespace noteshare::server {
@@ -14,6 +16,16 @@ std::string get_authorization_header(const httplib::Request& req) {
         return req.get_header_value(common::protocol::kAuthHeaderName);
     }
     return "";
+}
+
+std::optional<std::string> extract_password_field(const nlohmann::json& body) {
+    if (body.contains("password") && body["password"].is_string()) {
+        return body["password"].get<std::string>();
+    }
+    if (body.contains("auth_password") && body["auth_password"].is_string()) {
+        return body["auth_password"].get<std::string>();
+    }
+    return std::nullopt;
 }
 
 }  // namespace
@@ -49,14 +61,40 @@ void register_auth_routes(
     httplib::Server& http,
     std::shared_ptr<auth::AuthService> auth_service,
     std::shared_ptr<access_control::AccessControl> access_control) {
+    // POST /api/v1/auth/kdf-params
+    http.Post(
+        common::protocol::kAuthKdfParamsEndpoint,
+        [auth_service](const httplib::Request& req, httplib::Response& res) {
+            const auto body = nlohmann::json::parse(req.body, nullptr, false);
+            if (!body.is_object() || !body.contains("username") ||
+                !body["username"].is_string()) {
+                send_json_error(
+                    res,
+                    common::ErrorCode::InvalidInput,
+                    "Request JSON must provide string field 'username'");
+                return;
+            }
+
+            auto params_res = auth_service->get_kdf_params(body["username"].get<std::string>());
+            if (!params_res) {
+                send_json_error(res, params_res.error().code, params_res.error().message);
+                return;
+            }
+
+            send_json_success(res, 200, {
+                {"kdf_salt", common::base64url_encode(params_res.value().kdf_salt)},
+                {"kdf_iterations", params_res.value().kdf_iterations}
+            });
+        });
+
     // POST /api/v1/auth/register
     http.Post(
         common::protocol::kAuthRegisterEndpoint,
         [auth_service](const httplib::Request& req, httplib::Response& res) {
             const auto body = nlohmann::json::parse(req.body, nullptr, false);
+            const auto pwd = body.is_object() ? extract_password_field(body) : std::nullopt;
             if (!body.is_object() || !body.contains("username") ||
-                !body["username"].is_string() || !body.contains("password") ||
-                !body["password"].is_string()) {
+                !body["username"].is_string() || !pwd.has_value()) {
                 send_json_error(
                     res,
                     common::ErrorCode::InvalidInput,
@@ -64,9 +102,46 @@ void register_auth_routes(
                 return;
             }
 
+            std::optional<crypto::UserKeyBundle> key_bundle;
+            const bool has_any_key_field =
+                body.contains("kdf_salt") || body.contains("dh_public_key") ||
+                body.contains("encrypted_dh_private_key");
+            if (has_any_key_field) {
+                if (!body.contains("kdf_salt") || !body["kdf_salt"].is_string() ||
+                    !body.contains("dh_public_key") || !body["dh_public_key"].is_string() ||
+                    !body.contains("encrypted_dh_private_key") ||
+                    !body["encrypted_dh_private_key"].is_string()) {
+                    send_json_error(
+                        res,
+                        common::ErrorCode::InvalidInput,
+                        "Key bundle requires base64url strings 'kdf_salt', 'dh_public_key', "
+                        "and 'encrypted_dh_private_key'");
+                    return;
+                }
+
+                auto salt_res = common::base64url_decode(body["kdf_salt"].get<std::string>());
+                auto pub_res = common::base64url_decode(body["dh_public_key"].get<std::string>());
+                auto priv_res =
+                    common::base64url_decode(body["encrypted_dh_private_key"].get<std::string>());
+                if (!salt_res || !pub_res || !priv_res) {
+                    send_json_error(
+                        res,
+                        common::ErrorCode::InvalidInput,
+                        "Malformed base64url encoding in key bundle fields");
+                    return;
+                }
+
+                crypto::UserKeyBundle bundle;
+                bundle.kdf_salt = std::move(salt_res.value());
+                bundle.kdf_iterations =
+                    body.value("kdf_iterations", crypto::KeyManager::kDefaultKdfIterations);
+                bundle.dh_public_key = std::move(pub_res.value());
+                bundle.encrypted_dh_private_key = std::move(priv_res.value());
+                key_bundle = std::move(bundle);
+            }
+
             const std::string username = body["username"].get<std::string>();
-            const std::string password = body["password"].get<std::string>();
-            auto result = auth_service->register_user(username, password);
+            auto result = auth_service->register_user(username, *pwd, key_bundle);
             if (!result) {
                 send_json_error(res, result.error().code, result.error().message);
                 return;
@@ -85,9 +160,9 @@ void register_auth_routes(
         common::protocol::kAuthLoginEndpoint,
         [auth_service](const httplib::Request& req, httplib::Response& res) {
             const auto body = nlohmann::json::parse(req.body, nullptr, false);
+            const auto pwd = body.is_object() ? extract_password_field(body) : std::nullopt;
             if (!body.is_object() || !body.contains("username") ||
-                !body["username"].is_string() || !body.contains("password") ||
-                !body["password"].is_string()) {
+                !body["username"].is_string() || !pwd.has_value()) {
                 send_json_error(
                     res,
                     common::ErrorCode::InvalidInput,
@@ -96,8 +171,7 @@ void register_auth_routes(
             }
 
             const std::string username = body["username"].get<std::string>();
-            const std::string password = body["password"].get<std::string>();
-            auto result = auth_service->login(username, password);
+            auto result = auth_service->login(username, *pwd);
             if (!result) {
                 send_json_error(res, result.error().code, result.error().message);
                 return;
@@ -112,7 +186,14 @@ void register_auth_routes(
                 }},
                 {"access_token", session.access_token},
                 {"issued_at", session.issued_at},
-                {"expires_at", session.expires_at}
+                {"expires_at", session.expires_at},
+                {"key_bundle", {
+                    {"kdf_salt", common::base64url_encode(session.key_bundle.kdf_salt)},
+                    {"kdf_iterations", session.key_bundle.kdf_iterations},
+                    {"dh_public_key", common::base64url_encode(session.key_bundle.dh_public_key)},
+                    {"encrypted_dh_private_key",
+                     common::base64url_encode(session.key_bundle.encrypted_dh_private_key)}
+                }}
             });
         });
 
@@ -158,8 +239,6 @@ void register_auth_routes(
         });
 
     // GET /api/v1/users/<user_id>/account
-    // Ownership-enforced resource route (AUTH-02) demonstrating AccessControl
-    // for cross-user authorization checks.
     http.Get(
         R"(/api/v1/users/(\d+)/account)",
         [access_control](const httplib::Request& req, httplib::Response& res) {
@@ -187,6 +266,33 @@ void register_auth_routes(
                 {"user_id", p.user_id},
                 {"username", p.username},
                 {"expires_at", p.expires_at}
+            });
+        });
+
+    // GET /api/v1/users/<username>/public-key
+    http.Get(
+        R"(/api/v1/users/([A-Za-z0-9_.-]+)/public-key)",
+        [auth_service, access_control](const httplib::Request& req, httplib::Response& res) {
+            const std::string auth_header = get_authorization_header(req);
+            auto principal_res = access_control->require_authenticated(auth_header);
+            if (!principal_res) {
+                send_json_error(
+                    res, principal_res.error().code, principal_res.error().message);
+                return;
+            }
+
+            const std::string target_username = req.matches[1].str();
+            auto pub_res = auth_service->get_user_public_key(target_username);
+            if (!pub_res) {
+                send_json_error(res, pub_res.error().code, pub_res.error().message);
+                return;
+            }
+
+            const auto& info = pub_res.value();
+            send_json_success(res, 200, {
+                {"user_id", info.user_id},
+                {"username", info.username},
+                {"dh_public_key", common::base64url_encode(info.dh_public_key)}
             });
         });
 }
