@@ -1,8 +1,31 @@
 #include "noteshare/storage/database.hpp"
 
 #include <filesystem>
+#include <string>
 
 namespace noteshare::storage {
+
+namespace {
+
+bool table_has_column(sqlite3* conn, const char* table, const char* column) {
+    const std::string sql = std::string("PRAGMA table_info(") + table + ");";
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(conn, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    bool found = false;
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        const unsigned char* col_name = sqlite3_column_text(stmt, 1);
+        if (col_name != nullptr && std::string(reinterpret_cast<const char*>(col_name)) == column) {
+            found = true;
+            break;
+        }
+    }
+    sqlite3_finalize(stmt);
+    return found;
+}
+
+}  // namespace
 
 Database::~Database() {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -70,7 +93,6 @@ common::Result<void> Database::exec_sql(const std::string& sql) {
 }
 
 common::Result<void> Database::initialize_pragmas_and_schema() {
-    // Enable foreign keys, busy timeout, and WAL mode (for file-backed DBs).
     auto pragma_res = exec_sql(
         "PRAGMA foreign_keys = ON;"
         "PRAGMA busy_timeout = 5000;"
@@ -79,17 +101,20 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
         return pragma_res;
     }
 
-    // Core schema for Auth (users, revoked_tokens) and foreign-key ready tables
-    // for Notes (Phong - APP-02) and Share Links (Phuoc - SHARE-02).
+    // Unified schema aligned with docs/DESIGN.md Section 6.2.
     // All timestamp columns store UTC Unix epoch seconds (INTEGER).
     static constexpr const char* kBootstrapSchemaSql = R"SQL(
         CREATE TABLE IF NOT EXISTS users (
-            user_id        INTEGER PRIMARY KEY AUTOINCREMENT,
-            username       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
-            password_hash  BLOB    NOT NULL,
-            password_salt  BLOB    NOT NULL,
-            kdf_iterations INTEGER NOT NULL,
-            created_at     INTEGER NOT NULL
+            user_id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+            username                 TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash            BLOB    NOT NULL,
+            password_salt            BLOB    NOT NULL,
+            kdf_iterations           INTEGER NOT NULL,
+            client_kdf_salt          BLOB    NOT NULL DEFAULT X'',
+            client_kdf_iterations    INTEGER NOT NULL DEFAULT 210000,
+            dh_public_key            BLOB    NOT NULL DEFAULT X'',
+            encrypted_dh_private_key BLOB    NOT NULL DEFAULT X'',
+            created_at               INTEGER NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS revoked_tokens (
@@ -107,9 +132,9 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
             note_id            TEXT    PRIMARY KEY,
             owner_user_id      INTEGER NOT NULL,
             original_filename  TEXT    NOT NULL,
-            ciphertext_blob    BLOB    NOT NULL,
-            iv_nonce           BLOB    NOT NULL,
-            auth_tag           BLOB    NOT NULL,
+            blob_path          TEXT    NOT NULL,
+            file_size          INTEGER NOT NULL,
+            owner_wrapped_key  BLOB    NOT NULL,
             created_at         INTEGER NOT NULL,
             updated_at         INTEGER NOT NULL,
             FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE
@@ -121,19 +146,58 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
         CREATE TABLE IF NOT EXISTS share_links (
             share_id           TEXT    PRIMARY KEY,
             note_id            TEXT    NOT NULL,
-            creator_user_id    INTEGER NOT NULL,
+            owner_user_id      INTEGER NOT NULL,
+            recipient_user_id  INTEGER NOT NULL,
+            eph_public_key     BLOB    NOT NULL,
+            share_salt         BLOB    NOT NULL,
+            wrapped_note_key   BLOB    NOT NULL,
             expires_at         INTEGER NOT NULL,
-            revoked            INTEGER NOT NULL DEFAULT 0,
+            revoked_at         INTEGER,
             created_at         INTEGER NOT NULL,
             FOREIGN KEY (note_id) REFERENCES notes(note_id) ON DELETE CASCADE,
-            FOREIGN KEY (creator_user_id) REFERENCES users(user_id) ON DELETE CASCADE
+            FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+            FOREIGN KEY (recipient_user_id) REFERENCES users(user_id) ON DELETE CASCADE
         );
 
         CREATE INDEX IF NOT EXISTS idx_share_links_note_id
             ON share_links(note_id);
+        CREATE INDEX IF NOT EXISTS idx_share_links_owner_user_id
+            ON share_links(owner_user_id);
+        CREATE INDEX IF NOT EXISTS idx_share_links_recipient_user_id
+            ON share_links(recipient_user_id);
     )SQL";
 
-    return exec_sql(kBootstrapSchemaSql);
+    auto create_res = exec_sql(kBootstrapSchemaSql);
+    if (!create_res) {
+        return create_res;
+    }
+
+    // Safe additive migrations when opening a pre-existing Lab02 auth-only SQLite file.
+    return with_connection([](sqlite3* conn) -> common::Result<void> {
+        const std::pair<const char*, const char*> user_migrations[] = {
+            {"client_kdf_salt",
+             "ALTER TABLE users ADD COLUMN client_kdf_salt BLOB NOT NULL DEFAULT X'';"},
+            {"client_kdf_iterations",
+             "ALTER TABLE users ADD COLUMN client_kdf_iterations INTEGER NOT NULL DEFAULT 210000;"},
+            {"dh_public_key",
+             "ALTER TABLE users ADD COLUMN dh_public_key BLOB NOT NULL DEFAULT X'';"},
+            {"encrypted_dh_private_key",
+             "ALTER TABLE users ADD COLUMN encrypted_dh_private_key BLOB NOT NULL DEFAULT X'';"},
+        };
+        for (const auto& [col, sql] : user_migrations) {
+            if (!table_has_column(conn, "users", col)) {
+                char* err = nullptr;
+                if (sqlite3_exec(conn, sql, nullptr, nullptr, &err) != SQLITE_OK) {
+                    const std::string msg = err != nullptr ? err : "Schema migration failed";
+                    if (err != nullptr) {
+                        sqlite3_free(err);
+                    }
+                    return common::Result<void>::fail(common::ErrorCode::StorageError, msg);
+                }
+            }
+        }
+        return common::Result<void>::ok();
+    });
 }
 
 }  // namespace noteshare::storage

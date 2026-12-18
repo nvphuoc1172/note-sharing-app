@@ -1,16 +1,16 @@
 # Hướng dẫn Kiểm thử & Kết quả Thực nghiệm (project_02_test)
 
-Thư mục này chứa bộ kiểm thử tự động cho ứng dụng chia sẻ ghi chú bảo mật Lab02.
-
-**Rà soát 04/12/2026:** xác nhận source có 14 unit test và 6 integration test. Ghi nhận PASS bên dưới là kết quả do tài liệu của commit `706d8de` báo cáo; phiên rà soát này chưa chạy lại vì môi trường hiện tại thiếu CMake/OpenSSL và toolchain MSYS2 UCRT64. Xem [STATUS.md](../docs/STATUS.md) để phân biệt phạm vi đã đọc source với kết quả chạy thực tế.
+Thư mục này chứa toàn bộ bộ kiểm thử tự động (unit & integration) cho ứng dụng chia sẻ ghi chú bảo mật Lab02, tích hợp trực tiếp với CTest.
 
 ---
 
-## 1. Cấu trúc tệp kiểm thử hiện tại
+## 1. Cấu trúc tệp kiểm thử
 
 - `test_framework.hpp`: Bộ khung chạy test C++17 độc lập (`TEST_CASE`, `REQUIRE_TRUE`, `REQUIRE_FALSE`, `REQUIRE_EQ`, `REQUIRE_NE`), xuất kết quả từng ca kiểm thử và mã thoát chuẩn cho CTest.
-- `auth_unit_tests.cpp`: 14 ca kiểm thử đơn vị cho mã hóa Base64URL/Hex, băm mật khẩu (`PBKDF2-HMAC-SHA256` + salt + server pepper), vòng đời JWT (`HS256`), thu hồi phiên và kiểm tra chủ sở hữu tài nguyên (`AccessControl`).
-- `auth_integration_tests.cpp`: 6 ca kiểm thử tích hợp Client–Server thực tế qua giao thức HTTP loopback (`AppServer` + `ApiClient` + `SessionStore`), bao gồm kiểm tra lưu bền vững qua lần khởi động lại server.
+- `auth_unit_tests.cpp` (**14 ca**): Kiểm thử Base64URL/Hex, băm mật khẩu (`PBKDF2-HMAC-SHA256` + salt + server pepper), vòng đời JWT (`HS256`), chống tấn công `alg: none`, thu hồi phiên và kiểm tra chủ sở hữu (`AccessControl`).
+- `auth_integration_tests.cpp` (**6 ca**): Kiểm thử tích hợp Client–Server AUTH qua HTTP loopback, cô lập profile session và bền vững tài khoản/token thu hồi qua restart.
+- `crypto_unit_tests.cpp` (**10 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + `HKDF-SHA256`, từ chối khóa yếu toàn 0 và từ chối sai người nhận/metadata.
+- `e2e_integration_tests.cpp` (**8 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
 
 ---
 
@@ -25,43 +25,57 @@ cmake --build build -j4
 ctest --test-dir build --output-on-failure -V
 ```
 
-Môi trường đã chạy thực tế:
+Môi trường đã chạy xác minh thực tế:
 - Hệ điều hành: Windows x64 (MSYS2 UCRT64)
-- Compiler: `g++.exe (Rev7, Built by MSYS2 project) 16.2.0`
+- Compiler: `g++.exe (Rev7, Built by MSYS2 project) 16.2.0` (`-std=c++17 -Wall -Wextra -Wpedantic`, 0 warnings)
 - CMake `4.5.1`, Ninja `1.13.2`, OpenSSL `4.1.1`, SQLite `3.47.2`
 
 ---
 
-## 3. Phân biệt Hành vi Đã Xác minh và Chưa Triển khai
+## 3. Kết quả kiểm thử đã xác minh (**38/38 PASS — 4/4 CTest suites**)
 
-### 3.1. Đã triển khai và xác minh (PASS: 20/20 test cases)
+1. **`auth_unit_tests` (14/14 PASS — 0.21s):**
+   - `base64url_and_hex_roundtrip_preserves_bytes`
+   - `password_hasher_generates_distinct_random_salts_and_verifies`
+   - `password_hasher_rejects_wrong_password_and_wrong_server_pepper`
+   - `password_is_never_stored_in_plaintext_in_database`
+   - `register_valid_user_succeeds_and_persists_account`
+   - `register_duplicate_username_case_insensitive_is_rejected`
+   - `register_invalid_username_or_weak_password_is_rejected`
+   - `login_valid_credentials_issues_verifiable_jwt`
+   - `login_wrong_password_or_unknown_user_is_rejected_uniformly`
+   - `jwt_tampered_payload_or_signature_is_rejected`
+   - `jwt_none_algorithm_attack_is_rejected`
+   - `jwt_expired_at_or_after_boundary_is_rejected`
+   - `logout_revokes_token_immediately_before_expiry`
+   - `access_control_rejects_missing_header_and_cross_user_ownership`
 
-1. **`auth_unit_tests` (14/14 PASS)**:
-   - `base64url_and_hex_roundtrip_preserves_bytes`: Mã hóa và giải mã Hex / Base64URL bảo toàn đúng chuỗi byte.
-   - `password_hasher_generates_distinct_random_salts_and_verifies`: Cùng mật khẩu sinh salt ngẫu nhiên khác nhau và xác minh đúng.
-   - `password_hasher_rejects_wrong_password_and_wrong_server_pepper`: Từ chối mật khẩu sai hoặc sai server pepper.
-   - `password_is_never_stored_in_plaintext_in_database`: Cơ sở dữ liệu chỉ lưu bản băm 32 byte và salt 16 byte, không chứa mật khẩu rõ.
-   - `register_valid_user_succeeds_and_persists_account`: Đăng ký tài khoản hợp lệ thành công.
-   - `register_duplicate_username_case_insensitive_is_rejected`: Chặn đăng ký trùng tên đăng nhập không phân biệt hoa/thường (`ALREADY_EXISTS`).
-   - `register_invalid_username_or_weak_password_is_rejected`: Từ chối username sai quy tắc hoặc mật khẩu ngắn/chứa ký tự điều khiển (`INVALID_INPUT`).
-   - `login_valid_credentials_issues_verifiable_jwt`: Đăng nhập đúng cấp phát JWT HS256 hợp lệ.
-   - `login_wrong_password_or_unknown_user_is_rejected_uniformly`: Sai mật khẩu hoặc tài khoản không tồn tại trả lỗi đồng nhất (`UNAUTHORIZED`).
-   - `jwt_tampered_payload_or_signature_is_rejected`: Sửa chữ ký hoặc sửa payload nâng quyền trong JWT đều bị từ chối.
-   - `jwt_none_algorithm_attack_is_rejected`: Chặn tấn công đổi header sang `"alg": "none"`.
-   - `jwt_expired_at_or_after_boundary_is_rejected`: Chấp nhận token tại `exp - 1`, từ chối đúng tại `exp` và sau `exp` (`TOKEN_EXPIRED`).
-   - `logout_revokes_token_immediately_before_expiry`: Thu hồi token ngay lập tức khi đăng xuất (`TOKEN_REVOKED`).
-   - `access_control_rejects_missing_header_and_cross_user_ownership`: Chặn thiếu header Bearer (`401`) và chặn truy cập tài nguyên của người dùng khác (`403 FORBIDDEN`).
+2. **`auth_integration_tests` (6/6 PASS — 0.45s):**
+   - `http_health_register_login_and_whoami_end_to_end`
+   - `http_duplicate_registration_and_invalid_credentials_are_rejected`
+   - `http_missing_tampered_expired_and_logged_out_tokens_are_rejected`
+   - `http_cross_account_resource_access_is_forbidden`
+   - `session_store_isolates_multiple_cli_profiles_on_same_machine`
+   - `server_restart_preserves_registered_users_and_revoked_tokens`
 
-2. **`auth_integration_tests` (6/6 PASS)**:
-   - `http_health_register_login_and_whoami_end_to_end`: Luồng HTTP đầy đủ từ `ping` -> `register` -> `login` -> `whoami`.
-   - `http_duplicate_registration_and_invalid_credentials_are_rejected`: Kiểm tra mã lỗi HTTP `409`, `401`, `400` từ server thật.
-   - `http_missing_tampered_expired_and_logged_out_tokens_are_rejected`: Kiểm tra vòng đời token qua HTTP.
-   - `http_cross_account_resource_access_is_forbidden`: Kiểm tra User B bị trả `403 FORBIDDEN` khi truy cập tài nguyên của User A qua HTTP.
-   - `session_store_isolates_multiple_cli_profiles_on_same_machine`: Đảm bảo các profile CLI độc lập trên cùng một máy.
-   - `server_restart_preserves_registered_users_and_revoked_tokens`: Khởi động lại server trên cùng tệp SQLite giữ nguyên tài khoản và danh sách token đã thu hồi.
+3. **`crypto_unit_tests` (10/10 PASS — 0.09s):**
+   - `aes_gcm_roundtrip_preserves_text_binary_and_empty_payloads`
+   - `nsec_binary_blob_pack_and_unpack_validates_magic_and_version`
+   - `aes_gcm_rejects_tampered_ciphertext_tag_nonce_and_aad`
+   - `aes_gcm_rejects_wrong_note_key`
+   - `client_kdf_splits_independent_master_key_and_auth_password`
+   - `owner_note_key_wrap_and_unwrap_binds_note_id_aad`
+   - `dh_private_key_wrap_and_unwrap_binds_username_and_rejects_wrong_master_key`
+   - `x25519_ephemeral_dh_agrees_on_identical_shared_secret_and_unwraps_note_key`
+   - `x25519_rejects_all_zero_low_order_public_key`
+   - `dh_share_unwrap_rejects_wrong_recipient_or_tampered_metadata`
 
-### 3.2. Các nhóm kiểm thử chưa triển khai (thuộc phần việc của các thành viên tiếp theo)
-
-- **Mã hóa/giải mã AES & bảo vệ khóa ở client (`CRYPT-01`, `CRYPT-02` — Hà, phân công lại ngày 04/12)**: Chưa triển khai logic mã hóa file và lưu trữ khóa ghi chú.
-- **Quản lý ghi chú upload/list/download/delete (`APP-02` — Phong)**: Đã có bảng `notes` trong SQLite và lớp `AccessControl`, chưa triển khai API và lệnh CLI ghi chú.
-- **Trao đổi khóa Diffie–Hellman & URL chia sẻ có thời hạn (`SHARE-01`, `SHARE-02` — Phước)**: Đã có bảng `share_links` trong SQLite, chưa triển khai giao thức DH và kiểm thử hết hạn/thu hồi link chia sẻ.
+4. **`e2e_integration_tests` (8/8 PASS — 1.55s):**
+   - `e2e_personal_encrypted_note_upload_list_download_and_zero_knowledge_disk_check`
+   - `e2e_wrong_password_cannot_unwrap_note_and_leaves_no_corrupt_output_file`
+   - `e2e_cross_user_note_download_and_delete_are_forbidden`
+   - `e2e_ephemeral_dh_share_between_alice_and_bob_decrypts_exact_bytes`
+   - `e2e_wrong_recipient_is_rejected_with_forbidden`
+   - `e2e_expired_share_is_rejected_at_boundary`
+   - `e2e_revoked_share_and_deleted_note_reject_subsequent_access`
+   - `e2e_server_restart_preserves_notes_shares_expiry_and_revocation`

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(NoteSharingApp VERSION 0.1.0 LANGUAGES C CXX)
+project(NoteSharingApp VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,7 +39,7 @@ target_include_directories(noteshare_third_party SYSTEM INTERFACE
 )
 
 # ------------------------------------------------------------------------------
-# Core application library (modularized for 4-member collaboration)
+# Core application library (modularized by responsibility)
 # ------------------------------------------------------------------------------
 set(NOTESHARE_COMMON_SOURCES
     src/common/clock.cpp
@@ -47,7 +47,7 @@ set(NOTESHARE_COMMON_SOURCES
     src/storage/database.cpp
 )
 
-# [Member 1 - Ha] User authentication & resource access control (AUTH-01, AUTH-02)
+# AUTH-01, AUTH-02: User authentication, session revocation & access control
 set(NOTESHARE_AUTH_SOURCES
     src/auth/password_hasher.cpp
     src/auth/jwt_manager.cpp
@@ -56,26 +56,33 @@ set(NOTESHARE_AUTH_SOURCES
     src/access_control/access_control.cpp
 )
 
-# [Member 2 - Nhat] Client-side AES-GCM & per-note key management (CRYPT-01, CRYPT-02)
+# CRYPT-01, CRYPT-02: Client-side AES-256-GCM, NSEC codec & key management
 set(NOTESHARE_CRYPTO_SOURCES
-    # Add src/crypto/*.cpp here when implementing CRYPT-01 / CRYPT-02
+    src/crypto/note_crypto.cpp
+    src/crypto/key_manager.cpp
 )
 
-# [Member 3 - Phong] Note storage, metadata CRUD & server/client wiring (APP-01, APP-02)
+# APP-02: Note storage (SQLite + blobs/), ownership checks & CRUD service
 set(NOTESHARE_NOTES_SOURCES
-    # Add src/notes/*.cpp here when implementing APP-02
+    src/notes/note_repository.cpp
+    src/notes/note_service.cpp
 )
 
-# [Member 4 - Phuoc] Diffie-Hellman key exchange & expiring share URLs (SHARE-01, SHARE-02)
+# SHARE-01, SHARE-02: Ephemeral X25519 DH key exchange & expiring share URLs
 set(NOTESHARE_SHARING_SOURCES
-    # Add src/sharing/*.cpp here when implementing SHARE-01 / SHARE-02
+    src/sharing/dh_session.cpp
+    src/sharing/share_repository.cpp
+    src/sharing/share_service.cpp
 )
 
 set(NOTESHARE_TRANSPORT_SOURCES
     src/server/auth_routes.cpp
+    src/server/note_routes.cpp
+    src/server/share_routes.cpp
     src/server/app_server.cpp
     src/client/session_store.cpp
     src/client/api_client.cpp
+    src/client/secure_note_client.cpp
 )
 
 add_library(noteshare_core STATIC
@@ -138,21 +145,24 @@ set(NOTESHARE_TEST_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../project_02_test" CACHE PA
 if(NOTESHARE_BUILD_TESTS AND EXISTS "${NOTESHARE_TEST_DIR}")
     enable_testing()
 
-    add_executable(auth_unit_tests "${NOTESHARE_TEST_DIR}/auth_unit_tests.cpp")
-    target_include_directories(auth_unit_tests PRIVATE "${NOTESHARE_TEST_DIR}")
-    target_link_libraries(auth_unit_tests PRIVATE noteshare_core)
-    add_test(NAME auth_unit_tests COMMAND auth_unit_tests)
+    function(noteshare_add_test_target target_name source_file)
+        add_executable(${target_name} "${NOTESHARE_TEST_DIR}/${source_file}")
+        target_include_directories(${target_name} PRIVATE "${NOTESHARE_TEST_DIR}")
+        target_link_libraries(${target_name} PRIVATE noteshare_core)
+        add_test(NAME ${target_name} COMMAND ${target_name})
+        if(MSVC)
+            target_compile_options(${target_name} PRIVATE /W4 /utf-8)
+        else()
+            target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic)
+        endif()
+    endfunction()
 
-    add_executable(auth_integration_tests "${NOTESHARE_TEST_DIR}/auth_integration_tests.cpp")
-    target_include_directories(auth_integration_tests PRIVATE "${NOTESHARE_TEST_DIR}")
-    target_link_libraries(auth_integration_tests PRIVATE noteshare_core)
-    add_test(NAME auth_integration_tests COMMAND auth_integration_tests)
-
-    if(MSVC)
-        target_compile_options(auth_unit_tests PRIVATE /W4 /utf-8)
-        target_compile_options(auth_integration_tests PRIVATE /W4 /utf-8)
-    else()
-        target_compile_options(auth_unit_tests PRIVATE -Wall -Wextra -Wpedantic)
-        target_compile_options(auth_integration_tests PRIVATE -Wall -Wextra -Wpedantic)
+    noteshare_add_test_target(auth_unit_tests auth_unit_tests.cpp)
+    noteshare_add_test_target(auth_integration_tests auth_integration_tests.cpp)
+    if(EXISTS "${NOTESHARE_TEST_DIR}/crypto_unit_tests.cpp")
+        noteshare_add_test_target(crypto_unit_tests crypto_unit_tests.cpp)
+    endif()
+    if(EXISTS "${NOTESHARE_TEST_DIR}/e2e_integration_tests.cpp")
+        noteshare_add_test_target(e2e_integration_tests e2e_integration_tests.cpp)
     endif()
 endif()

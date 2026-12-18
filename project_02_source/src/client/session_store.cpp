@@ -5,6 +5,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include "noteshare/common/encoding.hpp"
+
 namespace noteshare::client {
 
 namespace {
@@ -52,13 +54,20 @@ common::Result<void> SessionStore::save(const StoredSession& session) const {
         }
     }
 
-    const nlohmann::json doc = {
+    nlohmann::json doc = {
         {"server_url", session.server_url},
         {"user_id", session.user_id},
         {"username", session.username},
         {"access_token", session.access_token},
         {"issued_at", session.issued_at},
-        {"expires_at", session.expires_at}
+        {"expires_at", session.expires_at},
+        {"key_bundle", {
+            {"kdf_salt", common::base64url_encode(session.key_bundle.kdf_salt)},
+            {"kdf_iterations", session.key_bundle.kdf_iterations},
+            {"dh_public_key", common::base64url_encode(session.key_bundle.dh_public_key)},
+            {"encrypted_dh_private_key",
+             common::base64url_encode(session.key_bundle.encrypted_dh_private_key)}
+        }}
     };
 
     const std::filesystem::path tmp_path =
@@ -140,6 +149,25 @@ common::Result<std::optional<StoredSession>> SessionStore::load() const {
     s.access_token = doc["access_token"].get<std::string>();
     s.issued_at = doc["issued_at"].get<std::int64_t>();
     s.expires_at = doc["expires_at"].get<std::int64_t>();
+
+    if (doc.contains("key_bundle") && doc["key_bundle"].is_object()) {
+        const auto& kb = doc["key_bundle"];
+        auto salt_res = common::base64url_decode(kb.value("kdf_salt", std::string{}));
+        auto pub_res = common::base64url_decode(kb.value("dh_public_key", std::string{}));
+        auto priv_res =
+            common::base64url_decode(kb.value("encrypted_dh_private_key", std::string{}));
+        if (!salt_res || !pub_res || !priv_res) {
+            return common::Result<std::optional<StoredSession>>::fail(
+                common::ErrorCode::InvalidInput,
+                "Stored session file contains malformed key_bundle encoding");
+        }
+        s.key_bundle.kdf_salt = std::move(salt_res.value());
+        s.key_bundle.kdf_iterations =
+            kb.value("kdf_iterations", crypto::KeyManager::kDefaultKdfIterations);
+        s.key_bundle.dh_public_key = std::move(pub_res.value());
+        s.key_bundle.encrypted_dh_private_key = std::move(priv_res.value());
+    }
+
     return common::Result<std::optional<StoredSession>>::ok(std::move(s));
 }
 

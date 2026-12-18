@@ -15,6 +15,25 @@ struct StmtGuard {
     }
 };
 
+std::vector<std::uint8_t> read_blob(sqlite3_stmt* stmt, int col) {
+    const auto* ptr = static_cast<const std::uint8_t*>(sqlite3_column_blob(stmt, col));
+    const int len = sqlite3_column_bytes(stmt, col);
+    if (ptr == nullptr || len <= 0) {
+        return {};
+    }
+    return std::vector<std::uint8_t>(ptr, ptr + len);
+}
+
+void bind_blob_safe(sqlite3_stmt* stmt, int idx, const std::vector<std::uint8_t>& bytes) {
+    static constexpr std::uint8_t kEmptyByte = 0;
+    if (bytes.empty()) {
+        sqlite3_bind_blob(stmt, idx, &kEmptyByte, 0, SQLITE_STATIC);
+    } else {
+        sqlite3_bind_blob(
+            stmt, idx, bytes.data(), static_cast<int>(bytes.size()), SQLITE_STATIC);
+    }
+}
+
 UserRecord read_user_row(sqlite3_stmt* stmt) {
     UserRecord rec;
     rec.user_id = sqlite3_column_int64(stmt, 0);
@@ -25,22 +44,14 @@ UserRecord read_user_row(sqlite3_stmt* stmt) {
         rec.username.assign(reinterpret_cast<const char*>(uname_ptr), uname_len);
     }
 
-    const auto* hash_ptr =
-        static_cast<const std::uint8_t*>(sqlite3_column_blob(stmt, 2));
-    const int hash_len = sqlite3_column_bytes(stmt, 2);
-    if (hash_ptr != nullptr && hash_len > 0) {
-        rec.password_hash.assign(hash_ptr, hash_ptr + hash_len);
-    }
-
-    const auto* salt_ptr =
-        static_cast<const std::uint8_t*>(sqlite3_column_blob(stmt, 3));
-    const int salt_len = sqlite3_column_bytes(stmt, 3);
-    if (salt_ptr != nullptr && salt_len > 0) {
-        rec.password_salt.assign(salt_ptr, salt_ptr + salt_len);
-    }
-
+    rec.password_hash = read_blob(stmt, 2);
+    rec.password_salt = read_blob(stmt, 3);
     rec.kdf_iterations = sqlite3_column_int(stmt, 4);
-    rec.created_at = sqlite3_column_int64(stmt, 5);
+    rec.key_bundle.kdf_salt = read_blob(stmt, 5);
+    rec.key_bundle.kdf_iterations = sqlite3_column_int(stmt, 6);
+    rec.key_bundle.dh_public_key = read_blob(stmt, 7);
+    rec.key_bundle.encrypted_dh_private_key = read_blob(stmt, 8);
+    rec.created_at = sqlite3_column_int64(stmt, 9);
     return rec;
 }
 
@@ -54,7 +65,8 @@ common::Result<UserRecord> UserRepository::create_user(
     const std::vector<std::uint8_t>& password_hash,
     const std::vector<std::uint8_t>& password_salt,
     int kdf_iterations,
-    std::int64_t created_at) {
+    std::int64_t created_at,
+    const crypto::UserKeyBundle& key_bundle) {
     if (!db_) {
         return common::Result<UserRecord>::fail(
             common::ErrorCode::StorageError, "Database is not initialized");
@@ -67,8 +79,11 @@ common::Result<UserRecord> UserRepository::create_user(
         }
 
         static constexpr const char* kSql =
-            "INSERT INTO users (username, password_hash, password_salt, kdf_iterations, created_at) "
-            "VALUES (?1, ?2, ?3, ?4, ?5);";
+            "INSERT INTO users ("
+            "  username, password_hash, password_salt, kdf_iterations,"
+            "  client_kdf_salt, client_kdf_iterations, dh_public_key, encrypted_dh_private_key,"
+            "  created_at"
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);";
 
         StmtGuard guard;
         if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
@@ -78,20 +93,14 @@ common::Result<UserRecord> UserRepository::create_user(
 
         sqlite3_bind_text(
             guard.stmt, 1, username.c_str(), static_cast<int>(username.size()), SQLITE_STATIC);
-        sqlite3_bind_blob(
-            guard.stmt,
-            2,
-            password_hash.data(),
-            static_cast<int>(password_hash.size()),
-            SQLITE_STATIC);
-        sqlite3_bind_blob(
-            guard.stmt,
-            3,
-            password_salt.data(),
-            static_cast<int>(password_salt.size()),
-            SQLITE_STATIC);
+        bind_blob_safe(guard.stmt, 2, password_hash);
+        bind_blob_safe(guard.stmt, 3, password_salt);
         sqlite3_bind_int(guard.stmt, 4, kdf_iterations);
-        sqlite3_bind_int64(guard.stmt, 5, created_at);
+        bind_blob_safe(guard.stmt, 5, key_bundle.kdf_salt);
+        sqlite3_bind_int(guard.stmt, 6, key_bundle.kdf_iterations);
+        bind_blob_safe(guard.stmt, 7, key_bundle.dh_public_key);
+        bind_blob_safe(guard.stmt, 8, key_bundle.encrypted_dh_private_key);
+        sqlite3_bind_int64(guard.stmt, 9, created_at);
 
         const int step_rc = sqlite3_step(guard.stmt);
         if (step_rc == SQLITE_CONSTRAINT) {
@@ -109,6 +118,7 @@ common::Result<UserRecord> UserRepository::create_user(
         created.password_hash = password_hash;
         created.password_salt = password_salt;
         created.kdf_iterations = kdf_iterations;
+        created.key_bundle = key_bundle;
         created.created_at = created_at;
         return common::Result<UserRecord>::ok(std::move(created));
     });
@@ -128,7 +138,9 @@ common::Result<std::optional<UserRecord>> UserRepository::find_by_username(
         }
 
         static constexpr const char* kSql =
-            "SELECT user_id, username, password_hash, password_salt, kdf_iterations, created_at "
+            "SELECT user_id, username, password_hash, password_salt, kdf_iterations,"
+            "       client_kdf_salt, client_kdf_iterations, dh_public_key,"
+            "       encrypted_dh_private_key, created_at "
             "FROM users WHERE username = ?1 LIMIT 1;";
 
         StmtGuard guard;
@@ -165,7 +177,9 @@ common::Result<std::optional<UserRecord>> UserRepository::find_by_id(std::int64_
         }
 
         static constexpr const char* kSql =
-            "SELECT user_id, username, password_hash, password_salt, kdf_iterations, created_at "
+            "SELECT user_id, username, password_hash, password_salt, kdf_iterations,"
+            "       client_kdf_salt, client_kdf_iterations, dh_public_key,"
+            "       encrypted_dh_private_key, created_at "
             "FROM users WHERE user_id = ?1 LIMIT 1;";
 
         StmtGuard guard;
@@ -204,7 +218,6 @@ common::Result<void> UserRepository::revoke_token(
                 common::ErrorCode::StorageError, "Database connection is closed");
         }
 
-        // Opportunistically prune already-expired entries to keep table compact.
         {
             static constexpr const char* kPruneSql =
                 "DELETE FROM revoked_tokens WHERE expires_at <= ?1;";

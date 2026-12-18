@@ -3,14 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "noteshare/auth/jwt_manager.hpp"
 #include "noteshare/auth/password_hasher.hpp"
 #include "noteshare/auth/user_repository.hpp"
 #include "noteshare/common/clock.hpp"
 #include "noteshare/common/error.hpp"
+#include "noteshare/crypto/key_manager.hpp"
 
 namespace noteshare::auth {
 
@@ -20,11 +23,23 @@ struct PublicUserInfo {
     std::int64_t created_at = 0;
 };
 
+struct ClientKdfParams {
+    std::vector<std::uint8_t> kdf_salt;
+    int kdf_iterations = crypto::KeyManager::kDefaultKdfIterations;
+};
+
+struct UserPublicKeyInfo {
+    std::int64_t user_id = 0;
+    std::string username;
+    std::vector<std::uint8_t> dh_public_key;
+};
+
 struct AuthSession {
     PublicUserInfo user;
     std::string access_token;
     std::int64_t issued_at = 0;
     std::int64_t expires_at = 0;
+    crypto::UserKeyBundle key_bundle;
 };
 
 struct AuthenticatedPrincipal {
@@ -50,14 +65,20 @@ public:
 
     static common::Result<void> validate_username(std::string_view username);
     static common::Result<void> validate_password(std::string_view password);
+    static common::Result<void> validate_key_bundle(const crypto::UserKeyBundle& bundle);
 
     common::Result<PublicUserInfo> register_user(
         std::string_view username,
-        std::string_view password);
+        std::string_view password,
+        const std::optional<crypto::UserKeyBundle>& key_bundle = std::nullopt);
+
+    common::Result<ClientKdfParams> get_kdf_params(std::string_view username);
 
     common::Result<AuthSession> login(
         std::string_view username,
         std::string_view password);
+
+    common::Result<UserPublicKeyInfo> get_user_public_key(std::string_view username);
 
     common::Result<AuthenticatedPrincipal> authenticate_token(
         std::string_view raw_jwt_token);

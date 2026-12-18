@@ -176,8 +176,8 @@ TEST_CASE(session_store_isolates_multiple_cli_profiles_on_same_machine) {
     auto store_bob_res = SessionStore::for_profile("bob", tmp.dir);
     REQUIRE_TRUE(store_alice_res.is_ok() && store_bob_res.is_ok());
 
-    StoredSession s_alice{"http://127.0.0.1:8080", 1, "alice", "tok_alice", 100, 700};
-    StoredSession s_bob{"http://127.0.0.1:8080", 2, "bob", "tok_bob", 110, 710};
+    StoredSession s_alice{"http://127.0.0.1:8080", 1, "alice", "tok_alice", 100, 700, {}};
+    StoredSession s_bob{"http://127.0.0.1:8080", 2, "bob", "tok_bob", 110, 710, {}};
 
     REQUIRE_TRUE(store_alice_res.value().save(s_alice).is_ok());
     REQUIRE_TRUE(store_bob_res.value().save(s_bob).is_ok());

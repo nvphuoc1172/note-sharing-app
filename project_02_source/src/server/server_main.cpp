@@ -22,6 +22,7 @@ void print_usage(const char* prog) {
         << "  --host <ip>          Bind address (default: 127.0.0.1; use 0.0.0.0 for LAN)\n"
         << "  --port <port>        Bind TCP port (default: 8080)\n"
         << "  --db <path>          SQLite database file (default: data/noteshare_server.db)\n"
+        << "  --blobs-dir <dir>    Directory for encrypted .bin blobs (default: <db_dir>/blobs)\n"
         << "  --token-ttl <sec>    JWT session lifetime in seconds (default: 3600)\n"
         << "  --help               Show this help message\n\n"
         << "Environment variables:\n"
@@ -45,6 +46,8 @@ int main(int argc, char* argv[]) {
             config.port = std::atoi(argv[++i]);
         } else if (arg == "--db" && i + 1 < argc) {
             config.db_path = argv[++i];
+        } else if (arg == "--blobs-dir" && i + 1 < argc) {
+            config.blobs_dir = argv[++i];
         } else if (arg == "--token-ttl" && i + 1 < argc) {
             config.token_ttl_seconds = std::atoll(argv[++i]);
         } else {
@@ -78,7 +81,8 @@ int main(int argc, char* argv[]) {
     std::signal(SIGTERM, handle_signal);
 
     std::cout << "[INFO] NoteShare server listening on http://" << config.host << ":"
-              << config.port << " (db: " << config.db_path << ")\n";
+              << config.port << " (db: " << config.db_path
+              << ", blobs: " << server_res.value()->blobs_dir().generic_string() << ")\n";
 
     auto run_res = server_res.value()->run_blocking();
     g_active_server = nullptr;

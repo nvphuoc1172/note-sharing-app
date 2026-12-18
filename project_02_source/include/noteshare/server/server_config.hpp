@@ -12,6 +12,7 @@ struct ServerConfig {
     std::string host = "127.0.0.1";
     int port = 8080;
     std::string db_path = "data/noteshare_server.db";
+    std::string blobs_dir;  // Optional; defaults to <db_dir>/blobs
     std::string jwt_secret;
     std::string password_pepper;
     std::int64_t token_ttl_seconds = auth::JwtManager::kDefaultTtlSeconds;

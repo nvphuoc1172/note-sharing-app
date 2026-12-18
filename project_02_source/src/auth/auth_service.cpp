@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include "noteshare/crypto/note_crypto.hpp"
+
 namespace noteshare::auth {
 
 namespace {
@@ -80,9 +82,35 @@ common::Result<void> AuthService::validate_password(std::string_view password) {
     return common::Result<void>::ok();
 }
 
+common::Result<void> AuthService::validate_key_bundle(const crypto::UserKeyBundle& bundle) {
+    if (bundle.kdf_salt.size() != crypto::KeyManager::kSaltBytes) {
+        return common::Result<void>::fail(
+            common::ErrorCode::InvalidInput, "kdf_salt must be exactly 16 bytes");
+    }
+    if (bundle.kdf_iterations < crypto::KeyManager::kMinKdfIterations) {
+        return common::Result<void>::fail(
+            common::ErrorCode::InvalidInput, "kdf_iterations is below minimum security threshold");
+    }
+    if (bundle.dh_public_key.size() != crypto::KeyManager::kX25519KeyBytes) {
+        return common::Result<void>::fail(
+            common::ErrorCode::InvalidInput, "dh_public_key must be a 32-byte X25519 key");
+    }
+    constexpr std::size_t kExpectedWrappedPrivLen =
+        crypto::AesGcmNoteCryptoEngine::kNonceBytes +
+        crypto::AesGcmNoteCryptoEngine::kTagBytes +
+        crypto::KeyManager::kX25519KeyBytes;
+    if (bundle.encrypted_dh_private_key.size() != kExpectedWrappedPrivLen) {
+        return common::Result<void>::fail(
+            common::ErrorCode::InvalidInput,
+            "encrypted_dh_private_key must be 60 bytes (nonce + tag + wrapped X25519 key)");
+    }
+    return common::Result<void>::ok();
+}
+
 common::Result<PublicUserInfo> AuthService::register_user(
     std::string_view username,
-    std::string_view password) {
+    std::string_view password,
+    const std::optional<crypto::UserKeyBundle>& key_bundle) {
     if (!repository_) {
         return common::Result<PublicUserInfo>::fail(
             common::ErrorCode::InternalError, "User repository is not configured");
@@ -100,6 +128,16 @@ common::Result<PublicUserInfo> AuthService::register_user(
             pwd_check.error().code, pwd_check.error().message);
     }
 
+    crypto::UserKeyBundle stored_bundle;
+    if (key_bundle.has_value()) {
+        auto bundle_check = validate_key_bundle(*key_bundle);
+        if (!bundle_check) {
+            return common::Result<PublicUserInfo>::fail(
+                bundle_check.error().code, bundle_check.error().message);
+        }
+        stored_bundle = *key_bundle;
+    }
+
     auto hash_res = password_hasher_.hash_password(password);
     if (!hash_res) {
         return common::Result<PublicUserInfo>::fail(
@@ -109,7 +147,7 @@ common::Result<PublicUserInfo> AuthService::register_user(
     const std::int64_t now = clock_->now_unix_seconds();
     const auto& h = hash_res.value();
     auto created_res = repository_->create_user(
-        std::string(username), h.hash, h.salt, h.iterations, now);
+        std::string(username), h.hash, h.salt, h.iterations, now, stored_bundle);
     if (!created_res) {
         return common::Result<PublicUserInfo>::fail(
             created_res.error().code, created_res.error().message);
@@ -118,6 +156,39 @@ common::Result<PublicUserInfo> AuthService::register_user(
     const auto& rec = created_res.value();
     return common::Result<PublicUserInfo>::ok(
         PublicUserInfo{rec.user_id, rec.username, rec.created_at});
+}
+
+common::Result<ClientKdfParams> AuthService::get_kdf_params(std::string_view username) {
+    if (!repository_) {
+        return common::Result<ClientKdfParams>::fail(
+            common::ErrorCode::InternalError, "User repository is not configured");
+    }
+    if (username.empty() || username.size() > kMaxUsernameLength) {
+        return common::Result<ClientKdfParams>::fail(
+            common::ErrorCode::InvalidInput, "Username is required");
+    }
+
+    auto user_res = repository_->find_by_username(std::string(username));
+    if (!user_res) {
+        return common::Result<ClientKdfParams>::fail(
+            user_res.error().code, user_res.error().message);
+    }
+
+    if (user_res.value().has_value() &&
+        user_res.value()->key_bundle.kdf_salt.size() == crypto::KeyManager::kSaltBytes) {
+        ClientKdfParams params;
+        params.kdf_salt = user_res.value()->key_bundle.kdf_salt;
+        params.kdf_iterations = user_res.value()->key_bundle.kdf_iterations;
+        return common::Result<ClientKdfParams>::ok(std::move(params));
+    }
+
+    // Return deterministic pseudo-salt to avoid revealing whether username exists.
+    ClientKdfParams fallback;
+    fallback.kdf_salt = password_hasher_.derive_deterministic_salt(
+        "noteshare-v1:fake-kdf-salt:" + crypto::KeyManager::canonical_username(username),
+        crypto::KeyManager::kSaltBytes);
+    fallback.kdf_iterations = crypto::KeyManager::kDefaultKdfIterations;
+    return common::Result<ClientKdfParams>::ok(std::move(fallback));
 }
 
 common::Result<AuthSession> AuthService::login(
@@ -179,7 +250,41 @@ common::Result<AuthSession> AuthService::login(
     session.access_token = std::move(issued_res.value().token);
     session.issued_at = issued_res.value().claims.issued_at;
     session.expires_at = issued_res.value().claims.expires_at;
+    session.key_bundle = user.key_bundle;
     return common::Result<AuthSession>::ok(std::move(session));
+}
+
+common::Result<UserPublicKeyInfo> AuthService::get_user_public_key(std::string_view username) {
+    if (!repository_) {
+        return common::Result<UserPublicKeyInfo>::fail(
+            common::ErrorCode::InternalError, "User repository is not configured");
+    }
+    auto uname_check = validate_username(username);
+    if (!uname_check) {
+        return common::Result<UserPublicKeyInfo>::fail(
+            uname_check.error().code, uname_check.error().message);
+    }
+
+    auto user_res = repository_->find_by_username(std::string(username));
+    if (!user_res) {
+        return common::Result<UserPublicKeyInfo>::fail(
+            user_res.error().code, user_res.error().message);
+    }
+    if (!user_res.value().has_value()) {
+        return common::Result<UserPublicKeyInfo>::fail(
+            common::ErrorCode::NotFound, "Target user not found");
+    }
+    const auto& user = user_res.value().value();
+    if (user.key_bundle.dh_public_key.size() != crypto::KeyManager::kX25519KeyBytes) {
+        return common::Result<UserPublicKeyInfo>::fail(
+            common::ErrorCode::NotFound, "Target user has not registered a DH public key");
+    }
+
+    UserPublicKeyInfo info;
+    info.user_id = user.user_id;
+    info.username = user.username;
+    info.dh_public_key = user.key_bundle.dh_public_key;
+    return common::Result<UserPublicKeyInfo>::ok(std::move(info));
 }
 
 common::Result<AuthenticatedPrincipal> AuthService::authenticate_token(

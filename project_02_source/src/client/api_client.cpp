@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "noteshare/common/encoding.hpp"
 #include "noteshare/common/protocol.hpp"
 
 namespace noteshare::client {
@@ -14,6 +15,35 @@ httplib::Client create_http_client(const std::string& base_url) {
     cli.set_read_timeout(15, 0);
     cli.set_write_timeout(15, 0);
     return cli;
+}
+
+notes::NoteSummary parse_note_summary(const nlohmann::json& j) {
+    notes::NoteSummary s;
+    s.note_id = j.value("note_id", std::string{});
+    s.owner_user_id = j.value("owner_user_id", std::int64_t{0});
+    s.original_filename = j.value("original_filename", std::string{});
+    s.file_size = j.value("file_size", std::int64_t{0});
+    s.created_at = j.value("created_at", std::int64_t{0});
+    s.updated_at = j.value("updated_at", std::int64_t{0});
+    return s;
+}
+
+sharing::ShareSummary parse_share_summary(const nlohmann::json& j) {
+    sharing::ShareSummary s;
+    s.share_id = j.value("share_id", std::string{});
+    s.share_path = j.value("share_path", std::string{});
+    s.note_id = j.value("note_id", std::string{});
+    s.original_filename = j.value("original_filename", std::string{});
+    s.owner_user_id = j.value("owner_user_id", std::int64_t{0});
+    s.recipient_user_id = j.value("recipient_user_id", std::int64_t{0});
+    s.recipient_username = j.value("recipient_username", std::string{});
+    s.expires_at = j.value("expires_at", std::int64_t{0});
+    if (j.contains("revoked_at") && j["revoked_at"].is_number_integer()) {
+        s.revoked_at = j["revoked_at"].get<std::int64_t>();
+    }
+    s.created_at = j.value("created_at", std::int64_t{0});
+    s.status = j.value("status", std::string{});
+    return s;
 }
 
 }  // namespace
@@ -81,14 +111,52 @@ common::Result<bool> ApiClient::health_check() const {
         parsed.value().value("status", "") == "healthy");
 }
 
+common::Result<auth::ClientKdfParams> ApiClient::get_kdf_params(
+    std::string_view username) const {
+    auto cli = create_http_client(server_base_url_);
+    const nlohmann::json req_body = {{"username", username}};
+    auto res = cli.Post(
+        common::protocol::kAuthKdfParamsEndpoint,
+        req_body.dump(),
+        common::protocol::kJsonContentType);
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<auth::ClientKdfParams>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    const auto& data = parsed.value();
+    auto salt_res = common::base64url_decode(data.value("kdf_salt", std::string{}));
+    if (!salt_res) {
+        return common::Result<auth::ClientKdfParams>::fail(
+            common::ErrorCode::InternalError, "Malformed kdf_salt in server response");
+    }
+
+    auth::ClientKdfParams params;
+    params.kdf_salt = std::move(salt_res.value());
+    params.kdf_iterations =
+        data.value("kdf_iterations", crypto::KeyManager::kDefaultKdfIterations);
+    return common::Result<auth::ClientKdfParams>::ok(std::move(params));
+}
+
 common::Result<auth::PublicUserInfo> ApiClient::register_user(
     std::string_view username,
-    std::string_view password) const {
+    std::string_view password,
+    const std::optional<crypto::UserKeyBundle>& key_bundle) const {
     auto cli = create_http_client(server_base_url_);
-    const nlohmann::json req_body = {
+    nlohmann::json req_body = {
         {"username", username},
         {"password", password}
     };
+    if (key_bundle.has_value()) {
+        req_body["kdf_salt"] = common::base64url_encode(key_bundle->kdf_salt);
+        req_body["kdf_iterations"] = key_bundle->kdf_iterations;
+        req_body["dh_public_key"] = common::base64url_encode(key_bundle->dh_public_key);
+        req_body["encrypted_dh_private_key"] =
+            common::base64url_encode(key_bundle->encrypted_dh_private_key);
+    }
+
     auto res = cli.Post(
         common::protocol::kAuthRegisterEndpoint,
         req_body.dump(),
@@ -140,6 +208,24 @@ common::Result<auth::AuthSession> ApiClient::login(
     session.access_token = data.value("access_token", std::string{});
     session.issued_at = data.value("issued_at", std::int64_t{0});
     session.expires_at = data.value("expires_at", std::int64_t{0});
+
+    if (data.contains("key_bundle") && data["key_bundle"].is_object()) {
+        const auto& kb = data["key_bundle"];
+        auto salt_res = common::base64url_decode(kb.value("kdf_salt", std::string{}));
+        auto pub_res = common::base64url_decode(kb.value("dh_public_key", std::string{}));
+        auto priv_res =
+            common::base64url_decode(kb.value("encrypted_dh_private_key", std::string{}));
+        if (!salt_res || !pub_res || !priv_res) {
+            return common::Result<auth::AuthSession>::fail(
+                common::ErrorCode::InternalError, "Login response has malformed key_bundle");
+        }
+        session.key_bundle.kdf_salt = std::move(salt_res.value());
+        session.key_bundle.kdf_iterations =
+            kb.value("kdf_iterations", crypto::KeyManager::kDefaultKdfIterations);
+        session.key_bundle.dh_public_key = std::move(pub_res.value());
+        session.key_bundle.encrypted_dh_private_key = std::move(priv_res.value());
+    }
+
     return common::Result<auth::AuthSession>::ok(std::move(session));
 }
 
@@ -201,6 +287,225 @@ common::Result<auth::AuthenticatedPrincipal> ApiClient::get_user_account(
     p.username = data.value("username", std::string{});
     p.expires_at = data.value("expires_at", std::int64_t{0});
     return common::Result<auth::AuthenticatedPrincipal>::ok(std::move(p));
+}
+
+common::Result<auth::UserPublicKeyInfo> ApiClient::get_user_public_key(
+    std::string_view access_token,
+    std::string_view target_username) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kUsersEndpointPrefix) + "/" +
+        std::string(target_username) + "/public-key";
+    auto res = cli.Get(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<auth::UserPublicKeyInfo>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    const auto& data = parsed.value();
+    auto pub_res = common::base64url_decode(data.value("dh_public_key", std::string{}));
+    if (!pub_res) {
+        return common::Result<auth::UserPublicKeyInfo>::fail(
+            common::ErrorCode::InternalError, "Malformed dh_public_key in server response");
+    }
+
+    auth::UserPublicKeyInfo info;
+    info.user_id = data.value("user_id", std::int64_t{0});
+    info.username = data.value("username", std::string{});
+    info.dh_public_key = std::move(pub_res.value());
+    return common::Result<auth::UserPublicKeyInfo>::ok(std::move(info));
+}
+
+common::Result<notes::NoteSummary> ApiClient::upload_note(
+    std::string_view access_token,
+    const notes::UploadNoteInput& input) const {
+    auto cli = create_http_client(server_base_url_);
+    const nlohmann::json req_body = {
+        {"note_id", input.note_id},
+        {"original_filename", input.original_filename},
+        {"file_size", input.file_size},
+        {"owner_wrapped_key", common::base64url_encode(input.owner_wrapped_key)},
+        {"encrypted_blob", common::base64url_encode(input.encrypted_blob)}
+    };
+    auto res = cli.Post(
+        common::protocol::kNotesEndpointPrefix,
+        bearer_headers(access_token),
+        req_body.dump(),
+        common::protocol::kJsonContentType);
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<notes::NoteSummary>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+    return common::Result<notes::NoteSummary>::ok(parse_note_summary(parsed.value()));
+}
+
+common::Result<std::vector<notes::NoteSummary>> ApiClient::list_notes(
+    std::string_view access_token) const {
+    auto cli = create_http_client(server_base_url_);
+    auto res = cli.Get(common::protocol::kNotesEndpointPrefix, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<std::vector<notes::NoteSummary>>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    std::vector<notes::NoteSummary> items;
+    if (parsed.value().contains("notes") && parsed.value()["notes"].is_array()) {
+        for (const auto& j : parsed.value()["notes"]) {
+            items.push_back(parse_note_summary(j));
+        }
+    }
+    return common::Result<std::vector<notes::NoteSummary>>::ok(std::move(items));
+}
+
+common::Result<notes::NoteDownloadData> ApiClient::download_note(
+    std::string_view access_token,
+    std::string_view note_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kNotesEndpointPrefix) + "/" + std::string(note_id);
+    auto res = cli.Get(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<notes::NoteDownloadData>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    const auto& data = parsed.value();
+    auto wrapped_res = common::base64url_decode(data.value("owner_wrapped_key", std::string{}));
+    auto blob_res = common::base64url_decode(data.value("encrypted_blob", std::string{}));
+    if (!wrapped_res || !blob_res) {
+        return common::Result<notes::NoteDownloadData>::fail(
+            common::ErrorCode::InternalError, "Malformed binary fields in note download response");
+    }
+
+    notes::NoteDownloadData out;
+    out.summary = parse_note_summary(data);
+    out.owner_wrapped_key = std::move(wrapped_res.value());
+    out.encrypted_blob = std::move(blob_res.value());
+    return common::Result<notes::NoteDownloadData>::ok(std::move(out));
+}
+
+common::Result<void> ApiClient::delete_note(
+    std::string_view access_token,
+    std::string_view note_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kNotesEndpointPrefix) + "/" + std::string(note_id);
+    auto res = cli.Delete(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<void>::fail(parsed.error().code, parsed.error().message);
+    }
+    return common::Result<void>::ok();
+}
+
+common::Result<sharing::ShareSummary> ApiClient::create_share(
+    std::string_view access_token,
+    const sharing::CreateShareInput& input) const {
+    auto cli = create_http_client(server_base_url_);
+    const nlohmann::json req_body = {
+        {"note_id", input.note_id},
+        {"recipient_username", input.recipient_username},
+        {"eph_public_key", common::base64url_encode(input.eph_public_key)},
+        {"share_salt", common::base64url_encode(input.share_salt)},
+        {"wrapped_note_key", common::base64url_encode(input.wrapped_note_key)},
+        {"expires_at", input.expires_at}
+    };
+    auto res = cli.Post(
+        common::protocol::kSharesEndpointPrefix,
+        bearer_headers(access_token),
+        req_body.dump(),
+        common::protocol::kJsonContentType);
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<sharing::ShareSummary>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+    return common::Result<sharing::ShareSummary>::ok(parse_share_summary(parsed.value()));
+}
+
+common::Result<std::vector<sharing::ShareSummary>> ApiClient::list_shares(
+    std::string_view access_token) const {
+    auto cli = create_http_client(server_base_url_);
+    auto res = cli.Get(common::protocol::kSharesEndpointPrefix, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<std::vector<sharing::ShareSummary>>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    std::vector<sharing::ShareSummary> items;
+    if (parsed.value().contains("shares") && parsed.value()["shares"].is_array()) {
+        for (const auto& j : parsed.value()["shares"]) {
+            items.push_back(parse_share_summary(j));
+        }
+    }
+    return common::Result<std::vector<sharing::ShareSummary>>::ok(std::move(items));
+}
+
+common::Result<sharing::ShareAccessPayload> ApiClient::open_share(
+    std::string_view access_token,
+    std::string_view share_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kSharesEndpointPrefix) + "/" + std::string(share_id);
+    auto res = cli.Get(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<sharing::ShareAccessPayload>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    const auto& data = parsed.value();
+    auto eph_res = common::base64url_decode(data.value("eph_public_key", std::string{}));
+    auto salt_res = common::base64url_decode(data.value("share_salt", std::string{}));
+    auto wrapped_res = common::base64url_decode(data.value("wrapped_note_key", std::string{}));
+    auto blob_res = common::base64url_decode(data.value("encrypted_blob", std::string{}));
+    if (!eph_res || !salt_res || !wrapped_res || !blob_res) {
+        return common::Result<sharing::ShareAccessPayload>::fail(
+            common::ErrorCode::InternalError, "Malformed binary fields in share response");
+    }
+
+    sharing::ShareAccessPayload out;
+    out.share_id = data.value("share_id", std::string{});
+    out.note_id = data.value("note_id", std::string{});
+    out.owner_username = data.value("owner_username", std::string{});
+    out.recipient_username = data.value("recipient_username", std::string{});
+    out.original_filename = data.value("original_filename", std::string{});
+    out.file_size = data.value("file_size", std::int64_t{0});
+    out.eph_public_key = std::move(eph_res.value());
+    out.share_salt = std::move(salt_res.value());
+    out.wrapped_note_key = std::move(wrapped_res.value());
+    out.encrypted_blob = std::move(blob_res.value());
+    out.expires_at = data.value("expires_at", std::int64_t{0});
+    out.created_at = data.value("created_at", std::int64_t{0});
+    return common::Result<sharing::ShareAccessPayload>::ok(std::move(out));
+}
+
+common::Result<std::int64_t> ApiClient::revoke_share(
+    std::string_view access_token,
+    std::string_view share_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kSharesEndpointPrefix) + "/" + std::string(share_id);
+    auto res = cli.Delete(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<std::int64_t>::fail(parsed.error().code, parsed.error().message);
+    }
+    return common::Result<std::int64_t>::ok(parsed.value().value("revoked_at", std::int64_t{0}));
 }
 
 }  // namespace noteshare::client

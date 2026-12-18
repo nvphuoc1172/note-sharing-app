@@ -72,10 +72,12 @@ C:\msys64\msys2_shell.cmd -defterm -here -no-start -ucrt64 -c "cmake -S project_
 
 Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực thi:
 
-- `build/note_server.exe` (hoặc `build/note_server` trên Linux): Máy chủ HTTP lưu trữ dữ liệu và xác thực.
-- `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng.
-- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực và kiểm soát quyền.
-- `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp Client–Server.
+- `build/note_server.exe` (hoặc `build/note_server` trên Linux): Máy chủ HTTP lưu trữ dữ liệu (`SQLite3` + `blobs/`) và xác thực.
+- `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng (AUTH, AES-256-GCM, Notes CRUD, X25519 DH sharing).
+- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực và kiểm soát quyền (14 test cases).
+- `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
+- `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client và X25519 DH (10 test cases).
+- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, hết hạn/thu hồi và khởi động lại server (8 test cases).
 
 ---
 
@@ -104,15 +106,27 @@ $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 .\build\note_cli.exe ping
 
 # Đăng ký và đăng nhập cho người dùng thứ nhất (profile: alice)
-.\build\note_cli.exe --profile alice register alice MatKhauManh_2026!
-.\build\note_cli.exe --profile alice login alice MatKhauManh_2026!
+.\build\note_cli.exe --profile alice register --user alice --password MatKhauManh_2026!
+.\build\note_cli.exe --profile alice login --user alice --password MatKhauManh_2026!
 .\build\note_cli.exe --profile alice whoami
 
-# Đăng ký và đăng nhập độc lập cho người dùng thứ hai (profile: bob)
-.\build\note_cli.exe --profile bob register bob MatKhauKhac_2026!
-.\build\note_cli.exe --profile bob login bob MatKhauKhac_2026!
+# Mã hóa AES-256-GCM phía client và tải ghi chú lên server, liệt kê, tải về giải mã
+.\build\note_cli.exe --profile alice upload --file note.txt --password MatKhauManh_2026!
+.\build\note_cli.exe --profile alice list
+.\build\note_cli.exe --profile alice download --note <note_id> --out decrypted.txt --password MatKhauManh_2026!
 
-# Đăng xuất và thu hồi token trên server
+# Đăng ký và đăng nhập độc lập cho người dùng thứ hai (profile: bob)
+.\build\note_cli.exe --profile bob register --user bob --password MatKhauKhac_2026!
+.\build\note_cli.exe --profile bob login --user bob --password MatKhauKhac_2026!
+
+# Chia sẻ đầu cuối bằng X25519 DH + URL tạm thời (hết hạn sau 300 giây)
+.\build\note_cli.exe --profile alice share --note <note_id> --to bob --ttl 300 --password MatKhauManh_2026!
+.\build\note_cli.exe --profile alice shares
+.\build\note_cli.exe --profile bob open --url http://127.0.0.1:8080/api/v1/shares/<share_id> --out bob_note.txt --password MatKhauKhac_2026!
+
+# Thu hồi link chia sẻ, xóa ghi chú và đăng xuất
+.\build\note_cli.exe --profile alice unshare --share <share_id>
+.\build\note_cli.exe --profile alice delete --note <note_id>
 .\build\note_cli.exe --profile alice logout
 ```
 
