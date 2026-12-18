@@ -1,61 +1,188 @@
-# Kế hoạch Lab02: 18–29/12/2026
+# Kế hoạch Lab02 theo yêu cầu bài tập
 
-Cập nhật ngày 18/12 sau khi đối chiếu commit `5ed7056` của Nhật trên `origin/main`. Phước là lead; nhóm gồm bốn thành viên. Phân công bên dưới là đề xuất, chờ Phước cung cấp thêm thông tin về năng lực và thời gian từng người. Ngày 26–27/12 dành cho debug và kiểm tra; 28–29/12 dự phòng kiểm tra bài nộp. Chưa xác nhận đây là hạn nộp chính thức.
+Giai đoạn nhóm thống nhất: **18–29/12/2026**. Phước là lead; nhóm gồm bốn thành viên. Ngày **26–27/12** dành cho debug và kiểm tra, **28–29/12** dự phòng kiểm tra bài nộp. Phân công dưới đây là đề xuất, chờ Phước cung cấp thêm thông tin về năng lực và thời gian của từng người; 29/12 chưa được xác nhận là hạn nộp chính thức.
 
-## Công việc Nhật đã thực hiện
+Các nhóm yêu cầu được sắp theo [bản tổng hợp đề trong README](../README.md#2-chức-năng-cần-triển-khai). Phiên này chưa trích xuất được [đề gốc Lab02](Lab02.pdf) bằng công cụ hiện có; cần đối chiếu lại bản tổng hợp với đề trước khi chốt checklist bài nộp. Những nội dung được ghi là “việc còn lại” là đề xuất rà soát, không khẳng định đã tìm thấy lỗi.
 
-Theo Git, `706d8de` và `5ed7056` có tác giả `chauvsnhat`, được xác nhận là Lê Nguyễn Minh Nhật (23120068). Các nội dung dưới đây mô tả mã và tài liệu trong các commit, không thay cho việc nghiệm thu lại:
+## Hiện trạng và cách ghi nhận
 
-| Hạng mục | Phần đã có | Bằng chứng |
-| --- | --- | --- |
-| Nền tảng / AUTH | CMake C++17; server HTTP và CLI; đăng ký, đăng nhập, JWT, thu hồi phiên, kiểm tra quyền, SQLite, thư viện và hướng dẫn build. | `706d8de` |
-| Mã hóa / khóa | Mã AES-256-GCM, định dạng NSEC v1, bọc khóa ghi chú và khóa riêng; dẫn xuất phía client bằng PBKDF2 và HKDF. | `5ed7056`, `project_02_source/src/crypto/` trong commit |
-| Ghi chú | Repository/service, route và CLI upload, list, download, delete; SQLite và thư mục blobs. | `5ed7056`, `project_02_source/src/notes/` trong commit |
-| Chia sẻ | X25519 tạm thời, HKDF, bọc khóa, route tạo/mở/liệt kê/thu hồi chia sẻ và kiểm tra quyền, thời hạn. | `5ed7056`, `project_02_source/src/sharing/` trong commit |
-| Kiểm thử | 14 unit + 6 integration AUTH từ commit đầu; thêm 10 unit crypto và 8 integration đầu cuối. Tài liệu commit mới báo **38/38 pass**. | `project_02_test/` và README trong `5ed7056` |
-| Hướng dẫn | Commit mới cập nhật thiết kế, API và ví dụ CLI cho ghi chú/chia sẻ. | `docs/README.md`, `docs/DESIGN.md`, `docs/ARCHITECTURE_AND_API.md` trong `5ed7056` |
+- Nhánh `main` tại `ec21e32` đã merge `5ed7056`. Nhật (`chauvsnhat`) là tác giả commit `706d8de` (AUTH và scaffold) và `5ed7056` (mã crypto, CRUD, chia sẻ, CLI và test). Đóng góp đã có của Nhật không được ghi thành công việc đã làm của người khác.
+- Bộ test hiện có 14 unit và 6 integration AUTH, 10 unit crypto và 8 integration đầu cuối. Tài liệu của commit mới báo **38/38 pass**; chưa chạy lại trong phiên này. Có mã/test không đồng nghĩa nhóm đã nghiệm thu.
+- [STATUS.md](STATUS.md) và [kế hoạch cũ](KE_HOACH_LAB02.md) mô tả mốc trước `5ed7056`; không dùng các dòng “chưa triển khai” trong đó để kết luận về source hiện tại.
+- Mỗi hạng mục chỉ được đánh dấu hoàn thành sau khi có commit, môi trường, lệnh/test, kết quả thực tế và người kiểm tra; ghi rõ lỗi hoặc giới hạn còn lại. Các phần chưa được kiểm tra phải giữ trạng thái **chờ xác minh**.
 
-**Giới hạn kiểm tra:** `origin/main` đã có `5ed7056`, còn nhánh local hiện tại đang ở `7c1ebbf`; mã mới chưa được nhập vào nhánh làm việc. Vì vậy các đường dẫn local trong workspace hiện phản ánh phiên bản cũ. Phiên này chưa build/chạy lại bộ 38 ca; số PASS là kết quả do tài liệu của commit báo cáo. Tài liệu [STATUS.md](STATUS.md) và [kế hoạch cũ](KE_HOACH_LAB02.md) mô tả mốc trước đó, chưa phản ánh commit mới.
+## 1. Xác thực người dùng và quản lý phiên
 
-## Các điểm cần thống nhất trước khi sửa thiết kế
+**Yêu cầu:**
 
-- Nhánh làm việc có thay đổi tài liệu đã stage; khi tích hợp `5ed7056` cần giữ chúng và xử lý thay đổi chung ở `docs/README.md` cẩn thận.
-- Mã mới dùng một mật khẩu đầu vào, PBKDF2 rồi HKDF tách khóa client và dữ liệu xác thực; [đề xuất DH và kho khóa](DH_KEY_STORAGE.md) lại nêu mật khẩu mở kho riêng và scrypt. Nhóm cần đánh giá hai hướng, phạm vi bảo mật và chọn phương án trước khi thay đổi. Không coi một trong hai là đã được nhóm chấp thuận.
-- Cần xác nhận với nhóm/giảng viên việc X25519 đáp ứng yêu cầu DH; rà xác minh danh tính public key, xử lý đổi khóa và chia sẻ cũ. Việc có mã X25519 không tự chứng minh các quyết định này đã được chốt.
-- Tái chạy test trên toolchain thực tế; đối chiếu phiên bản, hướng dẫn và kết quả. Xác minh migration dữ liệu từ phiên bản cũ, kịch bản hai client, các trường hợp lỗi và bảo mật trước khi kết luận đã nghiệm thu.
+Đăng ký, đăng nhập; bảo vệ mật khẩu phía server bằng băm và kỹ thuật hỗ trợ; quản lý phiên bằng token bảo mật. Đối chiếu [README §2.1](../README.md#21-xác-thực-người-dùng).
 
-## Phân công đề xuất cho phần còn lại
+**Đã có:**
 
-| Người | Công việc đề xuất | Đầu ra / kiểm tra chéo |
-| --- | --- | --- |
-| Phước — lead | Điều phối review, theo dõi quyết định về DH/kho khóa; rà chia sẻ, người nhận, hết hạn/thu hồi và bản nộp. | Danh sách quyết định/blocker, kết quả kiểm tra share; kiểm tra chéo crypto của Hà. |
-| Nhật | Bàn giao `706d8de`, `5ed7056`, hướng dẫn môi trường; hỗ trợ tích hợp, AUTH/schema và sửa lỗi phát hiện. | Lệnh chạy, phiên bản, log thực tế; regression AUTH và quyền; hỗ trợ Phong kiểm tra CRUD. |
-| Hà | Rà và tái kiểm tra mã hóa, bảo vệ khóa và các khác biệt thiết kế; tổng hợp báo cáo. | Kiểm tra giải mã đúng byte, sai khóa/tamper; phân tích các lựa chọn khóa và bằng chứng báo cáo; kiểm tra chéo share. |
-| Phong | Rà CRUD, API/CLI, storage, migration và hướng dẫn; điều phối demo/đóng gói dưới lead. | Test quyền/restart, hướng dẫn tái hiện, gói thử; kiểm tra chéo AUTH của Nhật. |
+Nhật đã đưa vào source AUTH, password hashing, JWT, logout/thu hồi và các test AUTH trong `706d8de`; `5ed7056` mở rộng AUTH phục vụ gói khóa. Bằng chứng: [auth](../project_02_source/src/auth/), [auth_routes.cpp](../project_02_source/src/server/auth_routes.cpp), [test AUTH](../project_02_test/README.md).
 
-Đây là đề xuất công việc tiếp theo; đóng góp đã có của Nhật không được ghi lại như task mới của người khác. Mỗi người bàn giao bằng commit, lệnh/test/log và lỗi còn mở; kết quả, đóng góp và báo cáo phải dựa trên bằng chứng thực tế.
+**Phụ trách đề xuất:**
 
-## Lịch đề xuất
+Nhật; Phong kiểm tra chéo.
 
-| Ngày | Nhật | Hà | Phong | Phước | Đầu ra |
-| --- | --- | --- | --- | --- | --- |
-| 18/12 | Bàn giao commit, môi trường và hướng dẫn hiện có. | Đọc mã crypto mới và đối chiếu đề xuất kho khóa. | Rà khác biệt nhánh, CRUD/API/CLI và hướng dẫn. | Tổng hợp thay đổi, điều phối tích hợp an toàn và danh sách quyết định. | Xác nhận mốc mã và blocker; chưa coi báo cáo PASS là kết quả chạy lại. |
-| 19/12 | Hỗ trợ tích hợp commit mới; build và chạy test, lưu phiên bản/log. | Rà AES/NSEC, test file rỗng, nhị phân và dữ liệu sửa. | Rà schema, lưu trữ và khả năng dùng dữ liệu cũ; chạy thử CLI. | Rà X25519, luồng chia sẻ và câu hỏi cần nhóm/giảng viên chốt. | Bản tích hợp có thể build hoặc lỗi có người xử lý; có quyết định cần chốt. |
-| 20/12 | Rà AUTH, KDF và API gói khóa; giải thích hợp đồng hiện có. | So sánh PBKDF2/HKDF hiện tại với đề xuất kho khóa; ghi câu hỏi và bằng chứng. | Kiểm tra upload/list/download/delete, quyền và restart. | Kiểm tra tạo/mở/thu hồi share, sai người nhận và hết hạn. | Ma trận trạng thái: đã chạy, chưa chạy, lỗi và quyết định đang chờ. |
-| 21/12 | Sửa lỗi AUTH/schema đã xác định và chạy lại test liên quan. | Sửa lỗi crypto đã xác định theo quyết định được duyệt. | Sửa lỗi CRUD/storage và kiểm tra migration theo phạm vi chốt. | Sửa lỗi share được xác định; theo dõi kết quả trao đổi thiết kế. | Các lỗi có chủ sở hữu, bước tái hiện và bằng chứng sau sửa. |
-| 22/12 | Regression token, quyền và dữ liệu tài khoản. | Kiểm tra sai khóa/tamper/AAD và không để lại file rõ lỗi. | Demo ghi chú cá nhân, so sánh file gốc và file tải về. | Kiểm tra trước/đúng/sau hạn, thu hồi và sai người nhận. | M1: nghiệm thu thực tế ghi chú cá nhân hoặc ghi rõ blocker. |
-| 23/12 | Rà quyền trên note/share API, kiểm tra chéo CRUD. | Kiểm tra khóa và giải mã phía nhận. | Phối hợp demo hai profile/client theo hướng dẫn. | Điều phối demo share hai client, bao gồm người gửi offline. | M2: có log demo chia sẻ hoặc danh sách lỗi còn mở. |
-| 24/12 | Chạy regression và hỗ trợ sửa lỗi tích hợp. | Rà bảo mật, gửi phần mô tả và bằng chứng cho báo cáo. | Rà hướng dẫn cài/build/run và đóng gói thử. | Rà yêu cầu, quyết định thiết kế và giới hạn thực tế. | Bản tích hợp và bằng chứng từng module; không ghi kết quả chưa kiểm chứng. |
-| 25/12 | Gửi nội dung AUTH/scaffold, kiểm tra kết quả test. | Tổng hợp báo cáo dựa trên bằng chứng nhận được. | Tạo gói thử, kiểm tra cấu trúc và lệnh chạy. | Kiểm tra chéo gói thử, yêu cầu và nội dung đóng góp. | Bản thử và danh sách lỗi, chuẩn bị cho hai ngày debug. |
-| 26/12 | Debug AUTH/quyền, test token và truy cập chéo. | Debug crypto, sai khóa, tamper và mở lại kho khóa. | Debug CRUD/storage, restart và xóa ghi chú. | Debug share, người nhận, thời hạn và thu hồi. | **Debug và kiểm tra:** ghi lỗi, lệnh, người xử lý, kết quả. |
-| 27/12 | Regression sau sửa và kiểm tra chéo CRUD. | Kiểm tra chéo share; hoàn thiện DOCX/PDF theo bằng chứng. | Giải nén gói thử, build và demo; sửa hướng dẫn theo kết quả. | Kiểm tra chéo crypto, báo cáo và gói thử. | **Debug và kiểm tra:** bản ứng viên, danh sách phần chưa đạt. |
-| 28/12 | Kiểm tra source/test/hướng dẫn, hỗ trợ sửa lỗi phát hiện. | Rà PDF, mục lục, số trang và tính đúng của nội dung. | Kiểm tra cấu trúc gói và chạy lại phần bị ảnh hưởng nếu sửa. | Lead kiểm tra chéo gói, đóng góp và yêu cầu. | **Dự phòng kiểm tra bài nộp:** sửa và kiểm tra lại các lỗi phát hiện. |
-| 29/12 | Hỗ trợ kiểm tra cuối và test liên quan nếu có sửa. | Cập nhật và kiểm tra lại PDF nếu có thay đổi được xác minh. | Đóng gói bản cuối và bàn giao người nhóm chọn. | Lead kiểm tra bản cuối, xác nhận người nộp và trạng thái cùng nhóm. | **Dự phòng kiểm tra bài nộp:** chỉ ghi đã nộp khi có bằng chứng. |
+**Việc còn lại:**
 
-Nếu M1 hoặc M2 chưa đạt, lead phân lại người hỗ trợ theo blocker; không ghi đạt khi chưa kiểm tra. Ngày dự phòng không thay thế việc kiểm thử trong quá trình làm.
+- [ ] Chạy lại đăng ký, đăng nhập, sai thông tin, token hết hạn/sửa/thu hồi; lưu lệnh, phiên bản và kết quả.
+- [ ] Kiểm tra xác thực và quyền trên API ghi chú/chia sẻ thực tế; sửa lỗi được xác định và chạy lại test liên quan.
+- [ ] Rà tương thích tài khoản/dữ liệu cũ sau thay đổi AUTH và schema; ghi rõ kết quả hoặc giới hạn.
 
-## Kiểm thử và báo cáo
+**Tiêu chí hoàn thành:**
 
-Chạy bộ test từ bản tích hợp, ghi commit, công cụ, lệnh, kết quả và lỗi. Kiểm tra thủ công file nhỏ tổng hợp, hai người dùng, đúng/sai người nhận, ranh giới hết hạn, thu hồi và restart. Hết hạn/thu hồi chỉ chặn truy cập tiếp từ server, không thu hồi dữ liệu đã tải.
+Luồng đúng chạy được, ca lỗi bị từ chối đúng như thiết kế đã thống nhất; có bằng chứng test và không còn lỗi chặn yêu cầu.
 
-Mỗi thành viên cung cấp nội dung và bằng chứng phần mình; Hà tổng hợp [DOCX](../project_02_report/23120037-23120068-23120074-23120154.docx), theo mẫu Lab01, không chèn code hoặc ảnh code. Không tự điền kết quả, đóng góp, số đo hay tài liệu tham khảo chưa xác minh. Kiểm tra gói source/test/report, dữ liệu nhạy cảm, tên file, hạn nộp và người nộp trước khi bàn giao.
+## 2. Mã hóa, giải mã và bảo vệ khóa ghi chú
+
+**Yêu cầu:**
+
+Dùng AES mã hóa tại client trước khi gửi, bảo vệ tính bí mật và toàn vẹn, giải mã ghi chú cá nhân/chia sẻ; đề định hướng mỗi ghi chú có khóa riêng. Đối chiếu [README §2.2](../README.md#22-mã-hóa-và-giải-mã-ghi-chú).
+
+**Đã có:**
+
+Nhật bổ sung AES-256-GCM/NSEC, bọc khóa và dẫn xuất khóa phía client trong `5ed7056`; có test crypto. Bằng chứng: [src/crypto](../project_02_source/src/crypto/), [crypto_unit_tests.cpp](../project_02_test/crypto_unit_tests.cpp).
+
+**Phụ trách đề xuất:**
+
+Hà; Phước kiểm tra chéo; Nhật hỗ trợ giải thích mã đã viết.
+
+**Việc còn lại:**
+
+- [ ] Chạy lại mã hóa/giải mã file tổng hợp, file nhị phân và file rỗng; so sánh file sau giải mã với bản gốc.
+- [ ] Kiểm tra sai khóa và sửa bản mã, tag, nonce hoặc metadata; xác nhận xử lý file đầu ra khi giải mã thất bại.
+- [ ] Rà đường đi và lưu trữ khóa, vòng đời khóa và khả năng mở lại ghi chú; ghi bằng chứng và giới hạn.
+- [ ] Cùng Nhật và Phước đối chiếu cách PBKDF2/HKDF hiện tại với [đề xuất mật khẩu mở kho riêng và scrypt](DH_KEY_STORAGE.md); trình nhóm quyết định trước khi sửa thiết kế.
+
+**Tiêu chí hoàn thành:**
+
+File hợp lệ khôi phục đúng byte, sai khóa/dữ liệu bị sửa bị từ chối; có bằng chứng bảo vệ khóa theo phương án đã chốt và kết quả kiểm tra thực tế.
+
+## 3. Mã hóa đầu cuối và trao đổi khóa
+
+**Yêu cầu:**
+
+Dùng Diffie–Hellman tạo khóa phiên cho ghi chú chia sẻ, hủy khóa phiên sau sử dụng và kiểm thử quá trình trao đổi/sử dụng khóa. Đối chiếu [README §2.3](../README.md#23-mã-hóa-đầu-cuối-và-trao-đổi-khóa).
+
+**Đã có:**
+
+Nhật thêm X25519 tạm thời, HKDF, bọc khóa và test trong `5ed7056`. Bằng chứng: [dh_session.cpp](../project_02_source/src/sharing/dh_session.cpp), [test crypto và đầu cuối](../project_02_test/README.md).
+
+**Phụ trách đề xuất:**
+
+Phước; Hà kiểm tra chéo; Nhật bàn giao cách triển khai.
+
+**Việc còn lại:**
+
+- [ ] Xác nhận với nhóm/giảng viên nếu cần rằng X25519 đáp ứng yêu cầu DH; ghi quyết định.
+- [ ] Chạy lại test hai phía tạo khóa và bọc/mở khóa; kiểm tra sai người nhận/metadata và vòng đời dữ liệu khóa.
+- [ ] Demo hai client, người gửi có thể offline khi người nhận mở và giải mã; so sánh nội dung sau giải mã.
+- [ ] Rà xác minh danh tính public key, xử lý đổi khóa và chia sẻ cũ; trình các phương án chưa chốt.
+
+**Tiêu chí hoàn thành:**
+
+Phương án DH được xác nhận phù hợp; hai phía trao đổi và sử dụng khóa theo thiết kế, giải mã đúng và ca sai bị từ chối; có kết quả kiểm tra và giới hạn thực tế.
+
+## 4. Quản lý ghi chú
+
+**Yêu cầu:**
+
+Có thao tác liệt kê ghi chú, hủy chia sẻ và xóa ghi chú. Upload/download và CLI là phần dự án dùng để vận hành luồng đã chọn. Đối chiếu [README §2.4](../README.md#24-quản-lý-ghi-chú).
+
+**Đã có:**
+
+Nhật thêm service/repository, route và CLI cho CRUD trong `5ed7056`. Bằng chứng: [src/notes](../project_02_source/src/notes/), [client_main.cpp](../project_02_source/src/client/client_main.cpp).
+
+**Phụ trách đề xuất:**
+
+Phong; Nhật kiểm tra chéo.
+
+**Việc còn lại:**
+
+- [ ] Thử upload/list/download/delete và hủy chia sẻ theo hướng dẫn trên dữ liệu tổng hợp; ghi lệnh/kết quả.
+- [ ] Kiểm tra truy cập chéo, ID không tồn tại, restart và tác động của xóa ghi chú lên link.
+- [ ] Rà đường dẫn lưu SQLite/blobs và khả năng dùng dữ liệu cũ; cập nhật hướng dẫn theo kết quả thực tế.
+
+**Tiêu chí hoàn thành:**
+
+Người dùng thực hiện được các thao tác bắt buộc, quyền và trạng thái sau restart/xóa được kiểm tra; có lệnh demo và kết quả.
+
+## 5. Chia sẻ qua URL tạm thời
+
+**Yêu cầu:**
+
+Tạo URL duy nhất có thời hạn; server kiểm tra tính hợp lệ và từ chối truy cập khi hết hạn. Đối chiếu [README §2.5](../README.md#25-chia-sẻ-qua-url-tạm-thời).
+
+**Đã có:**
+
+Nhật thêm route/service/repository chia sẻ, thời hạn và thu hồi trong `5ed7056`. Bằng chứng: [share_service.cpp](../project_02_source/src/sharing/share_service.cpp), [share_routes.cpp](../project_02_source/src/server/share_routes.cpp).
+
+**Phụ trách đề xuất:**
+
+Phước; Hà kiểm tra chéo; Phong hỗ trợ CLI và lưu trữ.
+
+**Việc còn lại:**
+
+- [ ] Tạo/mở/liệt kê/thu hồi link; kiểm tra người nhận đúng/sai, link sai và quyền sở hữu.
+- [ ] Kiểm tra trước, đúng và sau thời điểm hết hạn; kiểm tra thu hồi và restart bằng test hoặc demo có log.
+- [ ] Kiểm tra tác động của xóa ghi chú và mô tả rõ quyền truy cập theo metadata của thiết kế nhóm.
+
+**Tiêu chí hoàn thành:**
+
+Link hợp lệ truy cập được theo thiết kế, link hết hạn/thu hồi hoặc truy cập sai bị từ chối; server thực thi kiểm tra, có bằng chứng. Thu hồi không lấy lại dữ liệu người nhận đã tải.
+
+## 6. Kiểm thử và nghiệm thu toàn bộ
+
+**Yêu cầu:**
+
+Kiểm tra xác thực, mã hóa/giải mã và bảo vệ khóa, giới hạn thời gian, trao đổi khóa và mã hóa đầu cuối. Đối chiếu [README §4](../README.md#4-yêu-cầu-kiểm-thử).
+
+**Đã có:**
+
+4 bộ test trong [project_02_test](../project_02_test/); kết quả 38/38 là báo cáo từ commit của Nhật, chưa được xác nhận lại trong phiên này.
+
+**Phụ trách đề xuất:**
+
+Cả nhóm; Phong tổng hợp log, Phước theo dõi nghiệm thu.
+
+**Việc còn lại:**
+
+- [ ] Build trên môi trường thật, ghi phiên bản compiler, CMake, OpenSSL và các thư viện; chạy CTest và lưu kết quả cùng commit.
+- [ ] Lập bảng đối chiếu từng yêu cầu với ca test, kết quả, người kiểm tra và lỗi; bổ sung kiểm tra những chỗ còn thiếu theo kết quả rà soát.
+- [ ] Kiểm tra thủ công luồng hai client và làm lại từ gói giải nén sạch; dùng fixture nhỏ, tổng hợp.
+- [ ] Ngày 26–27/12 tập trung debug, kiểm tra chéo và chạy lại test liên quan sau mỗi sửa.
+
+**Tiêu chí hoàn thành:**
+
+Có kết quả thực tế tái hiện được cho các nhóm trong đề; lỗi còn lại được ghi rõ và không bị trình bày thành kết quả đạt.
+
+## 7. Báo cáo và đóng gói bài nộp
+
+**Yêu cầu:**
+
+Báo cáo PDF về tổng quan, thiết kế/kiến trúc, cài đặt, thách thức, kiểm thử và hướng cải tiến; ZIP chứa source, report và test theo bố cục đề. Đối chiếu [README §5 và §7](../README.md#5-yêu-cầu-báo-cáo).
+
+**Đã có:**
+
+[DOCX báo cáo](../project_02_report/23120037-23120068-23120074-23120154.docx) là bản editable; chưa suy ra nội dung hoàn chỉnh hoặc kết quả nghiệm thu từ sự tồn tại của tệp.
+
+**Phụ trách đề xuất:**
+
+Hà tổng hợp báo cáo; mỗi thành viên cung cấp bằng chứng phần mình; Phong chuẩn bị gói, Phước kiểm tra chéo và điều phối.
+
+**Việc còn lại:**
+
+- [ ] Điền và rà nội dung theo khung, mẫu Lab01 và bằng chứng thực tế; liệt kê phiên bản công cụ/thư viện thực sự dùng. Không chèn code/ảnh code hoặc bịa số liệu, đóng góp, kết quả, nguồn.
+- [ ] Xuất PDF trong `project_02_report/`, kiểm tra bố cục, mục lục, số trang và nội dung khớp source/test.
+- [ ] Tạo ZIP có `project_02_source/`, `project_02_report/`, `project_02_test/`; giải nén, build và demo lại; kiểm tra dữ liệu nhạy cảm và tên gói.
+- [ ] Ngày 28–29/12 dự phòng kiểm tra bài nộp; xác nhận hạn chính thức, người nộp, đúng file và trạng thái nộp với nhóm.
+
+**Tiêu chí hoàn thành:**
+
+PDF và gói bài nộp đúng yêu cầu đã đối chiếu, người khác tái hiện được theo hướng dẫn; chỉ ghi đã nộp khi có xác nhận thực tế.
+
+## Ưu tiên chung
+
+Trước 26/12 ưu tiên xác nhận thiết kế còn mở, chạy lại baseline, kiểm tra lần lượt từng yêu cầu và chuẩn bị gói thử. Nếu một yêu cầu chưa đạt, Phước phân người hỗ trợ theo lỗi và điều chỉnh phạm vi công việc; không tự đánh dấu hoàn thành. Hai ngày debug và hai ngày dự phòng vẫn giữ nguyên, không thay thế việc kiểm tra trong lúc triển khai.
