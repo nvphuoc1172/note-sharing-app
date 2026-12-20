@@ -32,6 +32,23 @@ public:
         const std::string& share_id,
         std::int64_t revoked_at);
 
+    /**
+     * Atomically increments access_count for an active share link if it is not
+     * revoked, not expired (expires_at > now_utc), and below max_uses (if set).
+     * Returns true if the slot was consumed, false if the link is no longer usable.
+     */
+    common::Result<bool> consume_share_access(
+        const std::string& share_id,
+        std::int64_t now_utc);
+
+    /**
+     * Deletes expired, revoked, or exhausted share links owned by owner_user_id.
+     * Returns the number of rows removed.
+     */
+    common::Result<std::int64_t> purge_inactive_by_owner(
+        std::int64_t owner_user_id,
+        std::int64_t now_utc);
+
 private:
     std::shared_ptr<storage::Database> db_;
 };

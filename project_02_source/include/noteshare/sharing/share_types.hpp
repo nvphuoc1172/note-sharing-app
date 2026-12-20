@@ -22,6 +22,8 @@ struct ShareLinkMetadata {
     std::vector<std::uint8_t> wrapped_note_key;  // 60-byte AES-256-GCM wrapped note key
     std::int64_t expires_at = 0;
     std::optional<std::int64_t> revoked_at;
+    std::optional<std::int64_t> max_uses;        // std::nullopt = unlimited until expiry
+    std::int64_t access_count = 0;
     std::int64_t created_at = 0;
 };
 
@@ -32,6 +34,7 @@ struct CreateShareInput {
     std::vector<std::uint8_t> share_salt;
     std::vector<std::uint8_t> wrapped_note_key;
     std::int64_t expires_at = 0;
+    std::optional<std::int64_t> max_uses;        // optional positive limit (e.g., 1 for one-time)
 };
 
 struct ShareSummary {
@@ -44,8 +47,10 @@ struct ShareSummary {
     std::string recipient_username;
     std::int64_t expires_at = 0;
     std::optional<std::int64_t> revoked_at;
+    std::optional<std::int64_t> max_uses;
+    std::int64_t access_count = 0;
     std::int64_t created_at = 0;
-    std::string status;  // "active", "expired", or "revoked"
+    std::string status;  // "active", "expired", "exhausted", or "revoked"
 };
 
 struct ShareAccessPayload {
@@ -60,6 +65,8 @@ struct ShareAccessPayload {
     std::vector<std::uint8_t> wrapped_note_key;
     std::vector<std::uint8_t> encrypted_blob;
     std::int64_t expires_at = 0;
+    std::optional<std::int64_t> max_uses;
+    std::int64_t access_count = 0;
     std::int64_t created_at = 0;
 };
 

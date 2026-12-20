@@ -19,7 +19,7 @@ Dự án sử dụng **CMake** và các thư viện chuẩn đa nền tảng, h�
 | Thành phần | Tên công cụ / Thư viện | Phiên bản đã xác minh | Vai trò trong dự án |
 | --- | --- | --- | --- |
 | Trình biên dịch C/C++ | GCC (`mingw-w64-ucrt-x86_64-gcc`) | `16.2.0` (chuẩn `-std=c++17`) | Biên dịch mã nguồn C11/C++17 |
-| Công cụ cấu hình build | CMake (`mingw-w64-ucrt-x86_64-cmake`) | `4.5.1` (yêu cầu tối thiểu `>= 3.16`) | Quản lý target đa nền tảng và CTest |
+| Công cụ cấu hình build | CMake (`mingw-w64-ucrt-x86_64-cmake`) | `4.5.2` (yêu cầu tối thiểu `>= 3.16`) | Quản lý target đa nền tảng và CTest |
 | Trình điều phối build | Ninja (`mingw-w64-ucrt-x86_64-ninja`) | `1.13.2` | Tăng tốc biên dịch song song |
 | Thư viện mật mã | OpenSSL (`libcrypto`) | `4.1.1` (tương thích `>= 3.0.0`) | CSPRNG, HMAC-SHA256, PBKDF2, AES-GCM, DH |
 | Cơ sở dữ liệu nhúng | SQLite3 (C amalgamation nhúng sẵn) | `3.47.2` | Lưu trữ tài khoản, token thu hồi, ghi chú, link chia sẻ |
@@ -76,8 +76,8 @@ Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực 
 - `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng (AUTH, AES-256-GCM, Notes CRUD, X25519 DH sharing).
 - `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực và kiểm soát quyền (14 test cases).
 - `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
-- `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client và X25519 DH (10 test cases).
-- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, hết hạn/thu hồi và khởi động lại server (8 test cases).
+- `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client, X25519 DH và SHA-256 fingerprint khóa công khai (12 test cases).
+- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, xác minh fingerprint, giới hạn số lượt (`max_uses`), hết hạn/thu hồi, dọn link và khởi động lại server (11 test cases).
 
 ---
 
@@ -119,16 +119,23 @@ $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 .\build\note_cli.exe --profile bob register --user bob --password MatKhauKhac_2026!
 .\build\note_cli.exe --profile bob login --user bob --password MatKhauKhac_2026!
 
-# Chia sẻ đầu cuối bằng X25519 DH + URL tạm thời (hết hạn sau 300 giây)
-.\build\note_cli.exe --profile alice share --note <note_id> --to bob --ttl 300 --password MatKhauManh_2026!
+# Xem SHA-256 fingerprint khóa công khai X25519 (đối chiếu ngoài băng chống tráo khóa)
+.\build\note_cli.exe --profile bob fingerprint
+.\build\note_cli.exe --profile alice fingerprint --user bob
+
+# Chia sẻ đầu cuối bằng X25519 DH + URL tạm thời (tùy chọn --max-uses và --expect-fingerprint)
+.\build\note_cli.exe --profile alice share --note <note_id> --to bob --ttl 300 --max-uses 1 --expect-fingerprint <bob_fp> --password MatKhauManh_2026!
 .\build\note_cli.exe --profile alice shares
 .\build\note_cli.exe --profile bob open --url http://127.0.0.1:8080/api/v1/shares/<share_id> --out bob_note.txt --password MatKhauKhac_2026!
 
-# Thu hồi link chia sẻ, xóa ghi chú và đăng xuất
+# Thu hồi link chia sẻ, dọn link hết hạn/hết lượt/đã thu hồi, xóa ghi chú và đăng xuất
 .\build\note_cli.exe --profile alice unshare --share <share_id>
+.\build\note_cli.exe --profile alice purge-shares
 .\build\note_cli.exe --profile alice delete --note <note_id>
 .\build\note_cli.exe --profile alice logout
 ```
+
+> Lưu ý bảo mật CLI: Nếu bỏ qua cờ `--password` và không đặt biến `NOTESHARE_PASSWORD`, `note_cli` sẽ yêu cầu nhập mật khẩu tương tác ở chế độ **ẩn ký tự** (không hiển thị lên màn hình terminal).
 
 ---
 

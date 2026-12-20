@@ -28,6 +28,7 @@ struct DecryptedNoteResult {
 struct CreatedShareResult {
     sharing::ShareSummary summary;
     std::string share_url;
+    std::string recipient_fingerprint;
 };
 
 struct ParsedShareTarget {
@@ -88,7 +89,9 @@ public:
         std::string_view raw_password,
         std::string_view note_id,
         std::string_view recipient_username,
-        std::int64_t ttl_seconds) const;
+        std::int64_t ttl_seconds,
+        std::optional<std::int64_t> max_uses = std::nullopt,
+        std::optional<std::string_view> expected_recipient_fingerprint = std::nullopt) const;
 
     common::Result<DecryptedNoteResult> open_shared_note_bytes(
         const StoredSession& session,

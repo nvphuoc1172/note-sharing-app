@@ -19,6 +19,7 @@ inline constexpr const char* kAuthMeEndpoint = "/api/v1/auth/me";
 inline constexpr const char* kUsersEndpointPrefix = "/api/v1/users";
 inline constexpr const char* kNotesEndpointPrefix = "/api/v1/notes";
 inline constexpr const char* kSharesEndpointPrefix = "/api/v1/shares";
+inline constexpr const char* kSharesPurgeEndpoint = "/api/v1/shares/purge";
 
 inline constexpr const char* kAuthHeaderName = "Authorization";
 inline constexpr const char* kBearerPrefix = "Bearer ";

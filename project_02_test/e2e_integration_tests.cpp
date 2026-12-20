@@ -408,6 +408,209 @@ TEST_CASE(e2e_server_restart_preserves_notes_shares_expiry_and_revocation) {
     }
 }
 
+TEST_CASE(e2e_share_verifies_recipient_fingerprint_and_blocks_key_substitution) {
+    TempDirGuard tmp("fp_verify");
+    auto clock = std::make_shared<ManualClock>(1765008000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("charlie", "CharliePass_2026!").is_ok());
+
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+    auto charlie = cli.login_account("charlie", "CharliePass_2026!").value();
+
+    const std::string bob_fp =
+        crypto::KeyManager::public_key_fingerprint(bob.key_bundle.dh_public_key).value();
+    const std::string charlie_fp =
+        crypto::KeyManager::public_key_fingerprint(charlie.key_bundle.dh_public_key).value();
+    REQUIRE_NE(bob_fp, charlie_fp);
+
+    const std::vector<std::uint8_t> pt = {'v', 'e', 'r', 'i', 'f', 'i', 'e', 'd'};
+    auto uploaded = cli.upload_note_bytes(alice, "AlicePass_2026!", "verified.txt", pt).value();
+
+    // Sharing with a mismatched expected fingerprint (e.g., server swapped public key) MUST fail
+    // before any share record is created on the server.
+    auto bad_share = cli.share_note(
+        alice, "AlicePass_2026!", uploaded.note_id, "bob", 300, std::nullopt, charlie_fp);
+    REQUIRE_FALSE(bad_share.is_ok());
+    REQUIRE_EQ(bad_share.error().code, common::ErrorCode::CryptoError);
+    REQUIRE_EQ(cli.api().list_shares(alice.access_token).value().size(), std::size_t{0});
+
+    // Sharing with Bob's authentic out-of-band fingerprint succeeds and Bob decrypts exact bytes.
+    auto ok_share = cli.share_note(
+        alice, "AlicePass_2026!", uploaded.note_id, "bob", 300, std::nullopt, bob_fp);
+    REQUIRE_TRUE(ok_share.is_ok());
+    REQUIRE_EQ(ok_share.value().recipient_fingerprint, bob_fp);
+
+    auto opened = cli.open_shared_note_bytes(bob, "BobPass_2026!", ok_share.value().share_url);
+    REQUIRE_TRUE(opened.is_ok());
+    REQUIRE_EQ(opened.value().plaintext, pt);
+
+    srv_res.value()->stop();
+}
+
+TEST_CASE(e2e_share_max_uses_enforces_one_time_and_counted_access) {
+    TempDirGuard tmp("max_uses");
+    auto clock = std::make_shared<ManualClock>(1765009000);
+    const auto cfg = make_test_config(tmp.dir);
+    std::string one_time_id;
+    std::string two_use_id;
+    const std::vector<std::uint8_t> pt = {'o', 'n', 'e', '_', 't', 'i', 'm', 'e'};
+
+    {
+        auto srv_res = server::AppServer::create(cfg, clock);
+        REQUIRE_TRUE(srv_res.is_ok());
+        auto srv = std::move(srv_res.value());
+        const int port = srv->start_background_ephemeral().value();
+
+        client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+        REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+        REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+
+        auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+        auto bob = cli.login_account("bob", "BobPass_2026!").value();
+        auto uploaded = cli.upload_note_bytes(alice, "AlicePass_2026!", "once.txt", pt).value();
+
+        // Non-positive max_uses is rejected
+        auto bad_limit = cli.share_note(alice, "AlicePass_2026!", uploaded.note_id, "bob", 600, 0);
+        REQUIRE_FALSE(bad_limit.is_ok());
+        REQUIRE_EQ(bad_limit.error().code, common::ErrorCode::InvalidInput);
+
+        // One-time share (max_uses = 1)
+        auto s1 = cli.share_note(alice, "AlicePass_2026!", uploaded.note_id, "bob", 600, 1);
+        REQUIRE_TRUE(s1.is_ok());
+        REQUIRE_TRUE(s1.value().summary.max_uses.has_value());
+        REQUIRE_EQ(*s1.value().summary.max_uses, std::int64_t{1});
+        REQUIRE_EQ(s1.value().summary.access_count, std::int64_t{0});
+        one_time_id = s1.value().summary.share_id;
+
+        // First open succeeds; second open fails with LINK_EXPIRED (HTTP 410)
+        auto open1 = cli.open_shared_note_bytes(bob, "BobPass_2026!", s1.value().share_url);
+        REQUIRE_TRUE(open1.is_ok());
+        REQUIRE_EQ(open1.value().plaintext, pt);
+
+        auto open2 = cli.open_shared_note_bytes(bob, "BobPass_2026!", s1.value().share_url);
+        REQUIRE_FALSE(open2.is_ok());
+        REQUIRE_EQ(open2.error().code, common::ErrorCode::LinkExpired);
+
+        // Two-use share (max_uses = 2)
+        auto s2 = cli.share_note(alice, "AlicePass_2026!", uploaded.note_id, "bob", 600, 2);
+        REQUIRE_TRUE(s2.is_ok());
+        two_use_id = s2.value().summary.share_id;
+        REQUIRE_TRUE(cli.open_shared_note_bytes(bob, "BobPass_2026!", s2.value().share_url).is_ok());
+        REQUIRE_TRUE(cli.open_shared_note_bytes(bob, "BobPass_2026!", s2.value().share_url).is_ok());
+        auto open3 = cli.open_shared_note_bytes(bob, "BobPass_2026!", s2.value().share_url);
+        REQUIRE_FALSE(open3.is_ok());
+        REQUIRE_EQ(open3.error().code, common::ErrorCode::LinkExpired);
+
+        // Status in list_shares reflects "exhausted" and exact counts
+        auto listed = cli.api().list_shares(alice.access_token).value();
+        REQUIRE_EQ(listed.size(), std::size_t{2});
+        for (const auto& item : listed) {
+            REQUIRE_EQ(item.status, std::string("exhausted"));
+            if (item.share_id == one_time_id) {
+                REQUIRE_EQ(item.access_count, std::int64_t{1});
+            } else {
+                REQUIRE_EQ(item.access_count, std::int64_t{2});
+            }
+        }
+
+        srv->stop();
+    }
+
+    // Verify exhausted state survives server restart
+    {
+        auto srv_res = server::AppServer::create(cfg, clock);
+        REQUIRE_TRUE(srv_res.is_ok());
+        auto srv = std::move(srv_res.value());
+        const int port = srv->start_background_ephemeral().value();
+
+        client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+        auto bob = cli.login_account("bob", "BobPass_2026!").value();
+        auto retry = cli.open_shared_note_bytes(bob, "BobPass_2026!", one_time_id);
+        REQUIRE_FALSE(retry.is_ok());
+        REQUIRE_EQ(retry.error().code, common::ErrorCode::LinkExpired);
+
+        auto retry2 = cli.open_shared_note_bytes(bob, "BobPass_2026!", two_use_id);
+        REQUIRE_FALSE(retry2.is_ok());
+        REQUIRE_EQ(retry2.error().code, common::ErrorCode::LinkExpired);
+
+        srv->stop();
+    }
+}
+
+TEST_CASE(e2e_purge_expired_shares_removes_only_inactive_links_of_owner) {
+    TempDirGuard tmp("purge_shares");
+    auto clock = std::make_shared<ManualClock>(1765010000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+
+    const std::vector<std::uint8_t> pt_a = {'a', 'l', 'i', 'c', 'e'};
+    const std::vector<std::uint8_t> pt_b = {'b', 'o', 'b'};
+    auto note_a = cli.upload_note_bytes(alice, "AlicePass_2026!", "a.txt", pt_a).value();
+    auto note_b = cli.upload_note_bytes(bob, "BobPass_2026!", "b.txt", pt_b).value();
+
+    // Alice creates 4 shares: active (600s), short-lived (60s), revoked (600s), exhausted (max_uses=1)
+    auto s_active = cli.share_note(alice, "AlicePass_2026!", note_a.note_id, "bob", 600).value();
+    auto s_expired = cli.share_note(alice, "AlicePass_2026!", note_a.note_id, "bob", 60).value();
+    auto s_revoked = cli.share_note(alice, "AlicePass_2026!", note_a.note_id, "bob", 600).value();
+    auto s_exhausted =
+        cli.share_note(alice, "AlicePass_2026!", note_a.note_id, "bob", 600, 1).value();
+
+    // Bob creates 1 short-lived share for Alice (must remain untouched by Alice's purge)
+    auto s_bob_expired = cli.share_note(bob, "BobPass_2026!", note_b.note_id, "alice", 60).value();
+
+    REQUIRE_TRUE(cli.api().revoke_share(alice.access_token, s_revoked.summary.share_id).is_ok());
+    REQUIRE_TRUE(cli.open_shared_note_bytes(bob, "BobPass_2026!", s_exhausted.share_url).is_ok());
+
+    // Advance 61s so the two 60s links expire while 600s active link remains valid
+    clock->advance(61);
+
+    auto purged_a = cli.api().purge_expired_shares(alice.access_token);
+    REQUIRE_TRUE(purged_a.is_ok());
+    REQUIRE_EQ(purged_a.value(), std::int64_t{3});
+
+    // Only Alice's active share remains and still decrypts cleanly
+    auto alice_shares = cli.api().list_shares(alice.access_token).value();
+    REQUIRE_EQ(alice_shares.size(), std::size_t{1});
+    REQUIRE_EQ(alice_shares[0].share_id, s_active.summary.share_id);
+    REQUIRE_EQ(alice_shares[0].status, std::string("active"));
+
+    auto still_ok = cli.open_shared_note_bytes(bob, "BobPass_2026!", s_active.share_url);
+    REQUIRE_TRUE(still_ok.is_ok());
+    REQUIRE_EQ(still_ok.value().plaintext, pt_a);
+
+    // Purged expired share is now removed (NotFound)
+    auto gone = cli.open_shared_note_bytes(bob, "BobPass_2026!", s_expired.share_url);
+    REQUIRE_FALSE(gone.is_ok());
+    REQUIRE_EQ(gone.error().code, common::ErrorCode::NotFound);
+
+    // Bob's expired share was untouched by Alice, and Bob can purge it himself
+    auto bob_shares_before = cli.api().list_shares(bob.access_token).value();
+    REQUIRE_EQ(bob_shares_before.size(), std::size_t{1});
+    REQUIRE_EQ(bob_shares_before[0].share_id, s_bob_expired.summary.share_id);
+
+    auto purged_b = cli.api().purge_expired_shares(bob.access_token);
+    REQUIRE_TRUE(purged_b.is_ok());
+    REQUIRE_EQ(purged_b.value(), std::int64_t{1});
+    REQUIRE_EQ(cli.api().list_shares(bob.access_token).value().size(), std::size_t{0});
+
+    srv_res.value()->stop();
+}
+
 int main() {
     return noteshare::testing::run_all_tests("e2e_integration_tests");
 }

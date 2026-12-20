@@ -2,14 +2,13 @@
 
 Giai đoạn nhóm thống nhất: **18–29/12/2026**. Phước là lead; nhóm gồm bốn thành viên. Ngày **26–27/12** dành cho debug và kiểm tra, **28–29/12** dự phòng kiểm tra bài nộp. Phân công dưới đây là đề xuất, chờ Phước cung cấp thêm thông tin về năng lực và thời gian của từng người; 29/12 chưa được xác nhận là hạn nộp chính thức.
 
-Các nhóm yêu cầu được sắp theo [bản tổng hợp đề trong README](../README.md#2-chức-năng-cần-triển-khai). Phiên này chưa trích xuất được [đề gốc Lab02](Lab02.pdf) bằng công cụ hiện có; cần đối chiếu lại bản tổng hợp với đề trước khi chốt checklist bài nộp. Những nội dung được ghi là “việc còn lại” là đề xuất rà soát, không khẳng định đã tìm thấy lỗi.
+Các nhóm yêu cầu đã được đối chiếu trực tiếp với đề gốc [Lab02.pdf](Lab02.pdf) (xem bảng đối chiếu 1–1 tại [STATUS.md](STATUS.md)). Cập nhật ngày **20/12/2026**: Phước nhận thêm **Nhóm 1** (cải tiến code/test bảo mật chia sẻ & CLI) và **Nhóm 3** (bộ sơ đồ báo cáo, đồng bộ tài liệu và điều phối nghiệm thu).
 
-## Hiện trạng và cách ghi nhận
+## Hiện trạng và cách ghi nhận (Cập nhật 20/12/2026)
 
-- Nhánh `main` tại `ec21e32` đã merge `5ed7056`. Nhật (`chauvsnhat`) là tác giả commit `706d8de` (AUTH và scaffold) và `5ed7056` (mã crypto, CRUD, chia sẻ, CLI và test). Đóng góp đã có của Nhật không được ghi thành công việc đã làm của người khác.
-- Bộ test hiện có 14 unit và 6 integration AUTH, 10 unit crypto và 8 integration đầu cuối. Tài liệu của commit mới báo **38/38 pass**; chưa chạy lại trong phiên này. Có mã/test không đồng nghĩa nhóm đã nghiệm thu.
-- [STATUS.md](STATUS.md) và [kế hoạch cũ](KE_HOACH_LAB02.md) mô tả mốc trước `5ed7056`; không dùng các dòng “chưa triển khai” trong đó để kết luận về source hiện tại.
-- Mỗi hạng mục chỉ được đánh dấu hoàn thành sau khi có commit, môi trường, lệnh/test, kết quả thực tế và người kiểm tra; ghi rõ lỗi hoặc giới hạn còn lại. Các phần chưa được kiểm tra phải giữ trạng thái **chờ xác minh**.
+- Nhánh `main` tại `1600a91` đã có commit `706d8de` và `5ed7056` của Nhật (`chauvsnhat` — toàn bộ mã lõi và 38 test ban đầu) cùng commit `1600a91` của Hà (`ngthkhanhha` — bản nháp báo cáo tạm `project_02_report/BAO_CAO_LAB02_TAM.md`). Đóng góp của từng người được ghi trung thực theo commit/bằng chứng thực tế.
+- Phiên 20/12 trên máy Phước (Windows x64 MSYS2 UCRT64: `GCC 16.2.0`, `CMake 4.5.2`, `Ninja 1.13.2`, `OpenSSL 4.1.1`) đã build Release 0 cảnh báo, chạy **demo CLI thực tế 3 user**, triển khai bổ sung các tính năng Nhóm 1 (xác minh SHA-256 fingerprint khóa `X25519`, giới hạn số lượt `--max-uses`, dọn link `purge-shares`, ẩn mật khẩu nhập tương tác CLI), nâng bộ kiểm thử lên **43/43 PASS (4/4 CTest suites)**, tạo bộ 6 sơ đồ tại [DIAGRAMS.md](DIAGRAMS.md) và đồng bộ [STATUS.md](STATUS.md), [README.md](../README.md), [ARCHITECTURE_AND_API.md](ARCHITECTURE_AND_API.md).
+- Mỗi hạng mục chỉ được đánh dấu hoàn thành sau khi có commit, môi trường, lệnh/test, kết quả thực tế và người kiểm tra chéo; ghi rõ lỗi hoặc giới hạn còn lại.
 
 ## 1. Xác thực người dùng và quản lý phiên
 
@@ -68,18 +67,18 @@ Dùng Diffie–Hellman tạo khóa phiên cho ghi chú chia sẻ, hủy khóa ph
 
 **Đã có:**
 
-Nhật thêm X25519 tạm thời, HKDF, bọc khóa và test trong `5ed7056`. Bằng chứng: [dh_session.cpp](../project_02_source/src/sharing/dh_session.cpp), [test crypto và đầu cuối](../project_02_test/README.md).
+Nhật thêm X25519 tạm thời, HKDF, bọc khóa và test trong `5ed7056`. Phiên 20/12 của Phước đã bổ sung tính/xác minh SHA-256 fingerprint khóa công khai `X25519` (`fingerprint`, `whoami`, `share --expect-fingerprint`) kèm 2 unit test và 1 E2E test chặn server tráo khóa; đã chạy lại toàn bộ test (`43/43 PASS`) và demo thực tế 3 user (`alice` logout → `bob` giải mã trùng SHA-256, `eve` bị `FORBIDDEN`). Bằng chứng: [dh_session.cpp](../project_02_source/src/sharing/dh_session.cpp), [key_manager.cpp](../project_02_source/src/crypto/key_manager.cpp), [test crypto và đầu cuối](../project_02_test/README.md).
 
-**Phụ trách đề xuất:**
+**Phụ trách:**
 
-Phước; Hà kiểm tra chéo; Nhật bàn giao cách triển khai.
+Phước; Hà kiểm tra chéo; Nhật hỗ trợ review.
 
 **Việc còn lại:**
 
 - [ ] Xác nhận với nhóm/giảng viên nếu cần rằng X25519 đáp ứng yêu cầu DH; ghi quyết định.
-- [ ] Chạy lại test hai phía tạo khóa và bọc/mở khóa; kiểm tra sai người nhận/metadata và vòng đời dữ liệu khóa.
-- [ ] Demo hai client, người gửi có thể offline khi người nhận mở và giải mã; so sánh nội dung sau giải mã.
-- [ ] Rà xác minh danh tính public key, xử lý đổi khóa và chia sẻ cũ; trình các phương án chưa chốt.
+- [x] Chạy lại test hai phía tạo khóa, bọc/mở khóa và xác minh fingerprint chống server tráo khóa (`crypto_unit_tests` 12/12, `e2e_integration_tests` 11/11 PASS trên máy Phước ngày 20/12).
+- [x] Demo thực tế 3 client (`alice`, `bob`, `eve`) qua CLI với người gửi đã logout; xác nhận SHA-256 file giải mã khớp bản gốc.
+- [ ] Hà kiểm tra chéo phần fingerprint mới; chốt ghi nhận giới hạn đổi khóa và chia sẻ cũ trong báo cáo.
 
 **Tiêu chí hoàn thành:**
 
@@ -117,17 +116,17 @@ Tạo URL duy nhất có thời hạn; server kiểm tra tính hợp lệ và t�
 
 **Đã có:**
 
-Nhật thêm route/service/repository chia sẻ, thời hạn và thu hồi trong `5ed7056`. Bằng chứng: [share_service.cpp](../project_02_source/src/sharing/share_service.cpp), [share_routes.cpp](../project_02_source/src/server/share_routes.cpp).
+Nhật thêm route/service/repository chia sẻ, thời hạn và thu hồi trong `5ed7056`. Phiên 20/12 của Phước đã bổ sung giới hạn số lượt truy cập (`--max-uses`, đếm nguyên tử `access_count` trong SQLite, trả `410` khi hết lượt), API/CLI dọn link hết hạn/thu hồi/hết lượt (`POST /api/v1/shares/purge`, `purge-shares`), ẩn mật khẩu nhập tương tác CLI và 2 E2E test mới; đã xác minh thực tế trên CLI (`TTL=2s`, `--max-uses 1`, restart server, `purge-shares`). Bằng chứng: [share_service.cpp](../project_02_source/src/sharing/share_service.cpp), [share_repository.cpp](../project_02_source/src/sharing/share_repository.cpp), [share_routes.cpp](../project_02_source/src/server/share_routes.cpp).
 
-**Phụ trách đề xuất:**
+**Phụ trách:**
 
 Phước; Hà kiểm tra chéo; Phong hỗ trợ CLI và lưu trữ.
 
 **Việc còn lại:**
 
-- [ ] Tạo/mở/liệt kê/thu hồi link; kiểm tra người nhận đúng/sai, link sai và quyền sở hữu.
-- [ ] Kiểm tra trước, đúng và sau thời điểm hết hạn; kiểm tra thu hồi và restart bằng test hoặc demo có log.
-- [ ] Kiểm tra tác động của xóa ghi chú và mô tả rõ quyền truy cập theo metadata của thiết kế nhóm.
+- [x] Tạo/mở/liệt kê/thu hồi/dọn link; kiểm tra đúng/sai người nhận, giới hạn `--max-uses` và quyền sở hữu (CTest `43/43 PASS` + demo CLI 20/12).
+- [x] Kiểm tra trước, đúng và sau thời điểm hết hạn (cả đồng hồ giả lập lẫn `TTL=2s` đồng hồ thực), thu hồi và restart server.
+- [ ] Hà kiểm tra chéo bản bổ sung `--max-uses` / `purge-shares` và cập nhật mô tả vào báo cáo DOCX cuối.
 
 **Tiêu chí hoàn thành:**
 
@@ -166,17 +165,20 @@ Báo cáo PDF về tổng quan, thiết kế/kiến trúc, cài đặt, thách t
 
 **Đã có:**
 
-[DOCX báo cáo](../project_02_report/23120037-23120068-23120074-23120154.docx) là bản editable; chưa suy ra nội dung hoàn chỉnh hoặc kết quả nghiệm thu từ sự tồn tại của tệp.
+- Bản nháp báo cáo Markdown [BAO_CAO_LAB02_TAM.md](../project_02_report/BAO_CAO_LAB02_TAM.md) do Hà đẩy tại `1600a91`.
+- Bộ 6 sơ đồ thiết kế, phân cấp khóa, lược đồ DB và luồng hoạt động (Mermaid) tại [DIAGRAMS.md](DIAGRAMS.md) do Phước tạo ngày 20/12.
+- [DOCX báo cáo](../project_02_report/23120037-23120068-23120074-23120154.docx) là bản editable chính thức, chưa hoàn thiện nội dung cuối và chưa xuất PDF.
 
-**Phụ trách đề xuất:**
+**Phụ trách:**
 
-Hà tổng hợp báo cáo; mỗi thành viên cung cấp bằng chứng phần mình; Phong chuẩn bị gói, Phước kiểm tra chéo và điều phối.
+Hà hoàn thiện DOCX → PDF; Phước cung cấp bộ sơ đồ, bảng đối chiếu [STATUS.md](STATUS.md), nội dung phần chia sẻ/cải tiến và điều phối chốt mục 10; Phong chuẩn bị và kiểm thử gói ZIP sạch; Nhật rà phần AUTH/kiến trúc.
 
 **Việc còn lại:**
 
-- [ ] Điền và rà nội dung theo khung, mẫu Lab01 và bằng chứng thực tế; liệt kê phiên bản công cụ/thư viện thực sự dùng. Không chèn code/ảnh code hoặc bịa số liệu, đóng góp, kết quả, nguồn.
-- [ ] Xuất PDF trong `project_02_report/`, kiểm tra bố cục, mục lục, số trang và nội dung khớp source/test.
-- [ ] Tạo ZIP có `project_02_source/`, `project_02_report/`, `project_02_test/`; giải nén, build và demo lại; kiểm tra dữ liệu nhạy cảm và tên gói.
+- [x] Tạo bộ sơ đồ kiến trúc, khóa, DB và luồng hoạt động tại [DIAGRAMS.md](DIAGRAMS.md) và lập bảng đối chiếu 1–1 với [Lab02.pdf](Lab02.pdf) tại [STATUS.md](STATUS.md).
+- [ ] Chuyển nội dung đã rà soát + xuất hình sơ đồ vào [23120037-23120068-23120074-23120154.docx](../project_02_report/23120037-23120068-23120074-23120154.docx), thống nhất bảng phiên bản công cụ và chốt Mục 10 (Bảng đánh giá thành viên). Không chèn code/ảnh code.
+- [ ] Xuất PDF trong `project_02_report/`, kiểm tra bố cục, mục lục, số trang; xóa/di chuyển tệp nháp `BAO_CAO_LAB02_TAM.md` trước khi đóng gói.
+- [ ] Tạo ZIP `23120037-23120068-23120074-23120154.zip` có `project_02_source/`, `project_02_report/`, `project_02_test/`; giải nén sạch, build và demo lại; kiểm tra dữ liệu nhạy cảm.
 - [ ] Ngày 28–29/12 dự phòng kiểm tra bài nộp; xác nhận hạn chính thức, người nộp, đúng file và trạng thái nộp với nhóm.
 
 **Tiêu chí hoàn thành:**

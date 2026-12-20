@@ -5,10 +5,18 @@
 #include <unordered_map>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
+
 #include "noteshare/client/api_client.hpp"
 #include "noteshare/client/secure_note_client.hpp"
 #include "noteshare/client/session_store.hpp"
 #include "noteshare/common/error.hpp"
+#include "noteshare/crypto/key_manager.hpp"
 #include "noteshare/crypto/note_crypto.hpp"
 
 namespace {
@@ -37,16 +45,58 @@ void print_usage(const char* prog) {
         << "  download --note <id> --out <path> [--password <p>]   Download & decrypt note\n"
         << "  delete   --note <id>                                 Delete note & revoke its links\n\n"
         << "Diffie-Hellman sharing commands (SHARE-01/02):\n"
-        << "  share    --note <id> --to <user> --ttl <sec> [--password <p>]\n"
+        << "  fingerprint [--user <username>]                      Show X25519 public key fingerprint\n"
+        << "  share    --note <id> --to <user> --ttl <sec> [--max-uses <n>]\n"
+        << "           [--expect-fingerprint <fp>] [--password <p>]\n"
         << "  shares                                               List your share links\n"
         << "  unshare  --share <share_id>                          Revoke an active share link\n"
+        << "  purge-shares                                         Remove expired/revoked/exhausted links\n"
         << "  open     --url <share_url_or_id> --out <path> [--password <p>]\n\n"
-        << "Note: If --password is omitted, NOTESHARE_PASSWORD env var or interactive prompt is used.\n";
+        << "Note: If --password is omitted, NOTESHARE_PASSWORD env var or masked interactive prompt is used.\n";
 }
 
 void print_error(const noteshare::common::Error& err) {
     std::cerr << "[ERROR] (" << noteshare::common::error_code_to_string(err.code)
               << ") " << err.message << "\n";
+}
+
+std::string read_masked_password_from_stdin() {
+    std::cerr << "Password: " << std::flush;
+    std::string line;
+
+#ifdef _WIN32
+    HANDLE h_stdin = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD orig_mode = 0;
+    const bool is_console =
+        (h_stdin != INVALID_HANDLE_VALUE && h_stdin != nullptr &&
+         GetConsoleMode(h_stdin, &orig_mode) != 0);
+    if (is_console) {
+        SetConsoleMode(h_stdin, orig_mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT));
+    }
+    std::getline(std::cin, line);
+    if (is_console) {
+        SetConsoleMode(h_stdin, orig_mode);
+        std::cerr << "\n";
+    }
+#else
+    struct termios orig_term {};
+    const bool is_tty = (isatty(STDIN_FILENO) != 0 && tcgetattr(STDIN_FILENO, &orig_term) == 0);
+    if (is_tty) {
+        struct termios no_echo = orig_term;
+        no_echo.c_lflag &= ~static_cast<tcflag_t>(ECHO);
+        tcsetattr(STDIN_FILENO, TCSANOW, &no_echo);
+    }
+    std::getline(std::cin, line);
+    if (is_tty) {
+        tcsetattr(STDIN_FILENO, TCSANOW, &orig_term);
+        std::cerr << "\n";
+    }
+#endif
+
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    return line;
 }
 
 std::string resolve_password(
@@ -63,10 +113,19 @@ std::string resolve_password(
     if (env_pw != nullptr && env_pw[0] != '\0') {
         return std::string(env_pw);
     }
-    std::cerr << "Password: " << std::flush;
-    std::string line;
-    std::getline(std::cin, line);
-    return line;
+    return read_masked_password_from_stdin();
+}
+
+std::optional<std::int64_t> parse_strict_positive_int64(const std::string& raw) {
+    if (raw.empty()) {
+        return std::nullopt;
+    }
+    char* end_ptr = nullptr;
+    const long long val = std::strtoll(raw.c_str(), &end_ptr, 10);
+    if (end_ptr == raw.c_str() || *end_ptr != '\0' || val <= 0) {
+        return std::nullopt;
+    }
+    return static_cast<std::int64_t>(val);
 }
 
 std::optional<noteshare::client::StoredSession> require_session(
@@ -99,7 +158,8 @@ int main(int argc, char* argv[]) {
         return a == "--server" || a == "--profile" || a == "--session-file" ||
                a == "--user" || a == "--password" || a == "--file" ||
                a == "--note" || a == "--out" || a == "--to" ||
-               a == "--ttl" || a == "--share" || a == "--url";
+               a == "--ttl" || a == "--max-uses" || a == "--expect-fingerprint" ||
+               a == "--share" || a == "--url";
     };
 
     for (int i = 1; i < argc; ++i) {
@@ -229,6 +289,51 @@ int main(int argc, char* argv[]) {
                   << "' (user_id=" << me_res.value().user_id
                   << ", issued_at=" << me_res.value().issued_at
                   << ", expires_at=" << me_res.value().expires_at << ")\n";
+        if (saved->key_bundle.dh_public_key.size() == noteshare::crypto::KeyManager::kX25519KeyBytes) {
+            auto fp_res = noteshare::crypto::KeyManager::public_key_fingerprint(
+                saved->key_bundle.dh_public_key);
+            if (fp_res) {
+                std::cout << "  x25519_fingerprint: " << fp_res.value() << "\n";
+            }
+        }
+        return 0;
+    }
+
+    if (cmd == "fingerprint") {
+        auto saved = require_session(*session_store, profile_name);
+        if (!saved) {
+            return 1;
+        }
+        std::string target_user = opts.count("--user")
+                                      ? opts["--user"]
+                                      : (!positional.empty() ? positional[0] : "");
+        if (target_user.empty()) {
+            auto fp_res = noteshare::crypto::KeyManager::public_key_fingerprint(
+                saved->key_bundle.dh_public_key);
+            if (!fp_res) {
+                print_error(fp_res.error());
+                return 1;
+            }
+            std::cout << "[OK] Local X25519 public key fingerprint for '" << saved->username
+                      << "':\n  " << fp_res.value() << "\n";
+            return 0;
+        }
+
+        noteshare::client::ApiClient session_api(saved->server_url);
+        auto pub_res = session_api.get_user_public_key(saved->access_token, target_user);
+        if (!pub_res) {
+            print_error(pub_res.error());
+            return 1;
+        }
+        auto fp_res = noteshare::crypto::KeyManager::public_key_fingerprint(
+            pub_res.value().dh_public_key);
+        if (!fp_res) {
+            print_error(fp_res.error());
+            return 1;
+        }
+        std::cout << "[OK] Server-reported X25519 public key fingerprint for '"
+                  << pub_res.value().username << "':\n  " << fp_res.value() << "\n"
+                  << "  (Verify out-of-band with recipient before passing --expect-fingerprint.)\n";
         return 0;
     }
 
@@ -367,15 +472,33 @@ int main(int argc, char* argv[]) {
         }
         std::string note_id = opts.count("--note") ? opts["--note"] : "";
         std::string recipient = opts.count("--to") ? opts["--to"] : "";
-        std::int64_t ttl = opts.count("--ttl") ? std::atoll(opts["--ttl"].c_str()) : 0;
-        if (note_id.empty() || recipient.empty() || ttl <= 0) {
+        auto ttl_opt = opts.count("--ttl") ? parse_strict_positive_int64(opts["--ttl"])
+                                           : std::optional<std::int64_t>{};
+        if (note_id.empty() || recipient.empty() || !ttl_opt.has_value()) {
             std::cerr << "Usage: " << argv[0]
-                      << " share --note <note_id> --to <username> --ttl <seconds> [--password <pass>]\n";
+                      << " share --note <note_id> --to <username> --ttl <seconds>"
+                      << " [--max-uses <n>] [--expect-fingerprint <fp>] [--password <pass>]\n";
             return 1;
         }
+
+        std::optional<std::int64_t> max_uses;
+        if (opts.count("--max-uses")) {
+            max_uses = parse_strict_positive_int64(opts["--max-uses"]);
+            if (!max_uses.has_value()) {
+                std::cerr << "[ERROR] (INVALID_INPUT) --max-uses must be a positive integer\n";
+                return 1;
+            }
+        }
+
+        std::optional<std::string_view> expected_fp;
+        if (opts.count("--expect-fingerprint") && !opts["--expect-fingerprint"].empty()) {
+            expected_fp = opts["--expect-fingerprint"];
+        }
+
         std::string password = resolve_password(opts);
         noteshare::client::SecureNoteClient session_client(saved->server_url);
-        auto res = session_client.share_note(*saved, password, note_id, recipient, ttl);
+        auto res = session_client.share_note(
+            *saved, password, note_id, recipient, *ttl_opt, max_uses, expected_fp);
         noteshare::crypto::cleanse_string(password);
         if (!res) {
             print_error(res.error());
@@ -383,9 +506,15 @@ int main(int argc, char* argv[]) {
         }
         std::cout << "[OK] Created share link for '" << res.value().summary.recipient_username
                   << "'\n"
-                  << "  share_id:   " << res.value().summary.share_id << "\n"
-                  << "  share_url:  " << res.value().share_url << "\n"
-                  << "  expires_at: " << res.value().summary.expires_at << "\n";
+                  << "  share_id:     " << res.value().summary.share_id << "\n"
+                  << "  share_url:    " << res.value().share_url << "\n"
+                  << "  expires_at:   " << res.value().summary.expires_at << "\n"
+                  << "  max_uses:     "
+                  << (res.value().summary.max_uses.has_value()
+                          ? std::to_string(*res.value().summary.max_uses)
+                          : "unlimited")
+                  << "\n"
+                  << "  recipient_fp: " << res.value().recipient_fingerprint << "\n";
         return 0;
     }
 
@@ -405,12 +534,31 @@ int main(int argc, char* argv[]) {
             return 0;
         }
         for (const auto& s : res.value()) {
+            const std::string max_str =
+                s.max_uses.has_value() ? std::to_string(*s.max_uses) : "inf";
             std::cout << s.share_id << "\tnote=" << s.note_id
                       << "\tto=" << s.recipient_username
                       << "\tstatus=" << s.status
+                      << "\tuses=" << s.access_count << "/" << max_str
                       << "\texpires_at=" << s.expires_at
                       << "\turl=" << saved->server_url << s.share_path << "\n";
         }
+        return 0;
+    }
+
+    if (cmd == "purge-shares") {
+        auto saved = require_session(*session_store, profile_name);
+        if (!saved) {
+            return 1;
+        }
+        noteshare::client::ApiClient session_api(saved->server_url);
+        auto res = session_api.purge_expired_shares(saved->access_token);
+        if (!res) {
+            print_error(res.error());
+            return 1;
+        }
+        std::cout << "[OK] Purged " << res.value()
+                  << " expired/revoked/exhausted share link(s).\n";
         return 0;
     }
 

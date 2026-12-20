@@ -370,4 +370,89 @@ common::Result<std::vector<std::uint8_t>> KeyManager::unwrap_dh_private_key(
     return res;
 }
 
+common::Result<std::string> KeyManager::public_key_fingerprint(
+    const std::vector<std::uint8_t>& dh_public_key) {
+    if (dh_public_key.size() != kX25519KeyBytes) {
+        return common::Result<std::string>::fail(
+            common::ErrorCode::InvalidInput, "X25519 public key must be exactly 32 bytes");
+    }
+
+    static constexpr std::string_view kDomain = "noteshare-v1:x25519-pub:";
+    std::vector<std::uint8_t> input;
+    input.reserve(kDomain.size() + dh_public_key.size());
+    input.insert(input.end(), kDomain.begin(), kDomain.end());
+    input.insert(input.end(), dh_public_key.begin(), dh_public_key.end());
+
+    std::vector<std::uint8_t> digest(EVP_MAX_MD_SIZE, 0);
+    unsigned int digest_len = 0;
+    if (EVP_Digest(input.data(), input.size(), digest.data(), &digest_len, EVP_sha256(), nullptr) !=
+            1 ||
+        digest_len != 32) {
+        return common::Result<std::string>::fail(
+            common::ErrorCode::CryptoError, "SHA-256 fingerprint computation failed");
+    }
+    digest.resize(digest_len);
+
+    const std::string hex = common::hex_encode(digest);
+    std::string formatted;
+    formatted.reserve(hex.size() + 7);
+    for (std::size_t i = 0; i < hex.size(); ++i) {
+        if (i > 0 && (i % 8) == 0) {
+            formatted.push_back(':');
+        }
+        formatted.push_back(hex[i]);
+    }
+    return common::Result<std::string>::ok(std::move(formatted));
+}
+
+common::Result<std::string> KeyManager::normalize_fingerprint(std::string_view fingerprint) {
+    std::string hex;
+    hex.reserve(64);
+    for (char c : fingerprint) {
+        if (c == ':' || c == '-' || c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            continue;
+        }
+        const auto uc = static_cast<unsigned char>(c);
+        if ((uc >= '0' && uc <= '9') || (uc >= 'a' && uc <= 'f')) {
+            hex.push_back(c);
+        } else if (uc >= 'A' && uc <= 'F') {
+            hex.push_back(static_cast<char>(std::tolower(uc)));
+        } else {
+            return common::Result<std::string>::fail(
+                common::ErrorCode::InvalidInput,
+                "Fingerprint contains invalid non-hexadecimal characters");
+        }
+    }
+    if (hex.size() != 64) {
+        return common::Result<std::string>::fail(
+            common::ErrorCode::InvalidInput,
+            "Fingerprint must contain exactly 64 hexadecimal characters (SHA-256)");
+    }
+    return common::Result<std::string>::ok(std::move(hex));
+}
+
+common::Result<bool> KeyManager::verify_public_key_fingerprint(
+    const std::vector<std::uint8_t>& dh_public_key,
+    std::string_view expected_fingerprint) {
+    auto expected_norm = normalize_fingerprint(expected_fingerprint);
+    if (!expected_norm) {
+        return common::Result<bool>::fail(
+            expected_norm.error().code, expected_norm.error().message);
+    }
+
+    auto actual_fp = public_key_fingerprint(dh_public_key);
+    if (!actual_fp) {
+        return common::Result<bool>::fail(actual_fp.error().code, actual_fp.error().message);
+    }
+
+    auto actual_norm = normalize_fingerprint(actual_fp.value());
+    if (!actual_norm) {
+        return common::Result<bool>::fail(actual_norm.error().code, actual_norm.error().message);
+    }
+
+    const bool matches =
+        CRYPTO_memcmp(actual_norm.value().data(), expected_norm.value().data(), 64) == 0;
+    return common::Result<bool>::ok(matches);
+}
+
 }  // namespace noteshare::crypto

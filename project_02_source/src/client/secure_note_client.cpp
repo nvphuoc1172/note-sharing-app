@@ -368,10 +368,17 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     std::string_view raw_password,
     std::string_view note_id,
     std::string_view recipient_username,
-    std::int64_t ttl_seconds) const {
+    std::int64_t ttl_seconds,
+    std::optional<std::int64_t> max_uses,
+    std::optional<std::string_view> expected_recipient_fingerprint) const {
     if (ttl_seconds <= 0) {
         return common::Result<CreatedShareResult>::fail(
             common::ErrorCode::InvalidInput, "TTL (--ttl) must be a positive number of seconds");
+    }
+    if (max_uses.has_value() && *max_uses <= 0) {
+        return common::Result<CreatedShareResult>::fail(
+            common::ErrorCode::InvalidInput,
+            "Maximum uses (--max-uses) must be a positive integer");
     }
 
     auto keys_res = derive_session_keys(session, raw_password);
@@ -390,6 +397,26 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     if (!recip_pub_res) {
         return common::Result<CreatedShareResult>::fail(
             recip_pub_res.error().code, recip_pub_res.error().message);
+    }
+
+    auto fp_res = crypto::KeyManager::public_key_fingerprint(recip_pub_res.value().dh_public_key);
+    if (!fp_res) {
+        return common::Result<CreatedShareResult>::fail(
+            fp_res.error().code, fp_res.error().message);
+    }
+    if (expected_recipient_fingerprint.has_value() && !expected_recipient_fingerprint->empty()) {
+        auto verify_res = crypto::KeyManager::verify_public_key_fingerprint(
+            recip_pub_res.value().dh_public_key, *expected_recipient_fingerprint);
+        if (!verify_res) {
+            return common::Result<CreatedShareResult>::fail(
+                verify_res.error().code, verify_res.error().message);
+        }
+        if (!verify_res.value()) {
+            return common::Result<CreatedShareResult>::fail(
+                common::ErrorCode::CryptoError,
+                "Recipient X25519 public key fingerprint mismatch (possible server key "
+                "substitution): got " + fp_res.value());
+        }
     }
 
     auto note_key_res = crypto::KeyManager::unwrap_note_key_for_owner(
@@ -419,6 +446,7 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     input.share_salt = std::move(dh_wrap_res.value().share_salt);
     input.wrapped_note_key = std::move(dh_wrap_res.value().wrapped_note_key);
     input.expires_at = clock_->now_unix_seconds() + ttl_seconds;
+    input.max_uses = max_uses;
 
     auto create_res = api_.create_share(session.access_token, input);
     if (!create_res) {
@@ -429,6 +457,7 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     CreatedShareResult out;
     out.summary = std::move(create_res.value());
     out.share_url = api_.server_base_url() + out.summary.share_path;
+    out.recipient_fingerprint = std::move(fp_res.value());
     return common::Result<CreatedShareResult>::ok(std::move(out));
 }
 

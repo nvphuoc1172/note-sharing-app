@@ -29,6 +29,7 @@ nlohmann::json share_summary_to_json(const sharing::ShareSummary& s) {
         {"recipient_user_id", s.recipient_user_id},
         {"recipient_username", s.recipient_username},
         {"expires_at", s.expires_at},
+        {"access_count", s.access_count},
         {"created_at", s.created_at},
         {"status", s.status}
     };
@@ -36,6 +37,11 @@ nlohmann::json share_summary_to_json(const sharing::ShareSummary& s) {
         j["revoked_at"] = *s.revoked_at;
     } else {
         j["revoked_at"] = nullptr;
+    }
+    if (s.max_uses.has_value()) {
+        j["max_uses"] = *s.max_uses;
+    } else {
+        j["max_uses"] = nullptr;
     }
     return j;
 }
@@ -92,6 +98,16 @@ void register_share_routes(
             input.share_salt = std::move(salt_res.value());
             input.wrapped_note_key = std::move(wrapped_res.value());
             input.expires_at = body["expires_at"].get<std::int64_t>();
+            if (body.contains("max_uses") && !body["max_uses"].is_null()) {
+                if (!body["max_uses"].is_number_integer()) {
+                    send_json_error(
+                        res,
+                        common::ErrorCode::InvalidInput,
+                        "'max_uses' must be an integer when provided");
+                    return;
+                }
+                input.max_uses = body["max_uses"].get<std::int64_t>();
+            }
 
             auto create_res = share_service->create_share(principal_res.value(), input);
             if (!create_res) {
@@ -145,7 +161,7 @@ void register_share_routes(
             }
 
             const auto& p = open_res.value();
-            send_json_success(res, 200, {
+            nlohmann::json resp = {
                 {"share_id", p.share_id},
                 {"note_id", p.note_id},
                 {"owner_username", p.owner_username},
@@ -157,8 +173,35 @@ void register_share_routes(
                 {"wrapped_note_key", common::base64url_encode(p.wrapped_note_key)},
                 {"encrypted_blob", common::base64url_encode(p.encrypted_blob)},
                 {"expires_at", p.expires_at},
+                {"access_count", p.access_count},
                 {"created_at", p.created_at}
-            });
+            };
+            if (p.max_uses.has_value()) {
+                resp["max_uses"] = *p.max_uses;
+            } else {
+                resp["max_uses"] = nullptr;
+            }
+            send_json_success(res, 200, resp);
+        });
+
+    // POST /api/v1/shares/purge
+    http.Post(
+        common::protocol::kSharesPurgeEndpoint,
+        [share_service, access_control](const httplib::Request& req, httplib::Response& res) {
+            auto principal_res = access_control->require_authenticated(get_auth_header(req));
+            if (!principal_res) {
+                send_json_error(
+                    res, principal_res.error().code, principal_res.error().message);
+                return;
+            }
+
+            auto purge_res = share_service->purge_expired_shares(principal_res.value());
+            if (!purge_res) {
+                send_json_error(res, purge_res.error().code, purge_res.error().message);
+                return;
+            }
+
+            send_json_success(res, 200, {{"purged_count", purge_res.value()}});
         });
 
     // DELETE /api/v1/shares/<share_id>

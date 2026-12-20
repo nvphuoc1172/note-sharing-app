@@ -46,7 +46,11 @@ ShareLinkMetadata read_share_row(sqlite3_stmt* stmt, int col_offset = 0) {
     if (sqlite3_column_type(stmt, col_offset + 8) != SQLITE_NULL) {
         link.revoked_at = sqlite3_column_int64(stmt, col_offset + 8);
     }
-    link.created_at = sqlite3_column_int64(stmt, col_offset + 9);
+    if (sqlite3_column_type(stmt, col_offset + 9) != SQLITE_NULL) {
+        link.max_uses = sqlite3_column_int64(stmt, col_offset + 9);
+    }
+    link.access_count = sqlite3_column_int64(stmt, col_offset + 10);
+    link.created_at = sqlite3_column_int64(stmt, col_offset + 11);
     return link;
 }
 
@@ -71,8 +75,8 @@ common::Result<ShareLinkMetadata> ShareRepository::create_share(const ShareLinkM
             "INSERT INTO share_links ("
             "  share_id, note_id, owner_user_id, recipient_user_id,"
             "  eph_public_key, share_salt, wrapped_note_key,"
-            "  expires_at, revoked_at, created_at"
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9);";
+            "  expires_at, revoked_at, max_uses, access_count, created_at"
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10, ?11);";
 
         StmtGuard guard;
         if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
@@ -113,7 +117,13 @@ common::Result<ShareLinkMetadata> ShareRepository::create_share(const ShareLinkM
             static_cast<int>(link.wrapped_note_key.size()),
             SQLITE_STATIC);
         sqlite3_bind_int64(guard.stmt, 8, link.expires_at);
-        sqlite3_bind_int64(guard.stmt, 9, link.created_at);
+        if (link.max_uses.has_value()) {
+            sqlite3_bind_int64(guard.stmt, 9, *link.max_uses);
+        } else {
+            sqlite3_bind_null(guard.stmt, 9);
+        }
+        sqlite3_bind_int64(guard.stmt, 10, link.access_count);
+        sqlite3_bind_int64(guard.stmt, 11, link.created_at);
 
         const int rc = sqlite3_step(guard.stmt);
         if (rc == SQLITE_CONSTRAINT) {
@@ -146,7 +156,7 @@ common::Result<std::optional<ShareLinkMetadata>> ShareRepository::find_by_id(
             static constexpr const char* kSql =
                 "SELECT share_id, note_id, owner_user_id, recipient_user_id,"
                 "       eph_public_key, share_salt, wrapped_note_key,"
-                "       expires_at, revoked_at, created_at "
+                "       expires_at, revoked_at, max_uses, access_count, created_at "
                 "FROM share_links WHERE share_id = ?1 LIMIT 1;";
 
             StmtGuard guard;
@@ -191,7 +201,7 @@ common::Result<std::vector<ShareListRow>> ShareRepository::list_by_owner(
         static constexpr const char* kSql =
             "SELECT s.share_id, s.note_id, s.owner_user_id, s.recipient_user_id,"
             "       s.eph_public_key, s.share_salt, s.wrapped_note_key,"
-            "       s.expires_at, s.revoked_at, s.created_at,"
+            "       s.expires_at, s.revoked_at, s.max_uses, s.access_count, s.created_at,"
             "       n.original_filename, u.username "
             "FROM share_links s "
             "JOIN notes n ON n.note_id = s.note_id "
@@ -213,8 +223,8 @@ common::Result<std::vector<ShareListRow>> ShareRepository::list_by_owner(
             if (rc == SQLITE_ROW) {
                 ShareListRow row;
                 row.link = read_share_row(guard.stmt, 0);
-                row.original_filename = read_text(guard.stmt, 10);
-                row.recipient_username = read_text(guard.stmt, 11);
+                row.original_filename = read_text(guard.stmt, 12);
+                row.recipient_username = read_text(guard.stmt, 13);
                 rows.push_back(std::move(row));
             } else if (rc == SQLITE_DONE) {
                 break;
@@ -258,6 +268,84 @@ common::Result<std::int64_t> ShareRepository::revoke_share(
                 common::ErrorCode::StorageError, sqlite3_errmsg(conn));
         }
         return common::Result<std::int64_t>::ok(revoked_at);
+    });
+}
+
+common::Result<bool> ShareRepository::consume_share_access(
+    const std::string& share_id,
+    std::int64_t now_utc) {
+    if (!db_) {
+        return common::Result<bool>::fail(
+            common::ErrorCode::StorageError, "Database is not initialized");
+    }
+
+    return db_->with_connection([&](sqlite3* conn) -> common::Result<bool> {
+        if (conn == nullptr) {
+            return common::Result<bool>::fail(
+                common::ErrorCode::StorageError, "Database connection is closed");
+        }
+
+        static constexpr const char* kSql =
+            "UPDATE share_links "
+            "SET access_count = access_count + 1 "
+            "WHERE share_id = ?1 "
+            "  AND revoked_at IS NULL "
+            "  AND expires_at > ?2 "
+            "  AND (max_uses IS NULL OR access_count < max_uses);";
+
+        StmtGuard guard;
+        if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+            return common::Result<bool>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+
+        sqlite3_bind_text(
+            guard.stmt, 1, share_id.c_str(), static_cast<int>(share_id.size()), SQLITE_STATIC);
+        sqlite3_bind_int64(guard.stmt, 2, now_utc);
+
+        if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
+            return common::Result<bool>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+        return common::Result<bool>::ok(sqlite3_changes(conn) == 1);
+    });
+}
+
+common::Result<std::int64_t> ShareRepository::purge_inactive_by_owner(
+    std::int64_t owner_user_id,
+    std::int64_t now_utc) {
+    if (!db_) {
+        return common::Result<std::int64_t>::fail(
+            common::ErrorCode::StorageError, "Database is not initialized");
+    }
+
+    return db_->with_connection([&](sqlite3* conn) -> common::Result<std::int64_t> {
+        if (conn == nullptr) {
+            return common::Result<std::int64_t>::fail(
+                common::ErrorCode::StorageError, "Database connection is closed");
+        }
+
+        static constexpr const char* kSql =
+            "DELETE FROM share_links "
+            "WHERE owner_user_id = ?1 "
+            "  AND (revoked_at IS NOT NULL "
+            "       OR expires_at <= ?2 "
+            "       OR (max_uses IS NOT NULL AND access_count >= max_uses));";
+
+        StmtGuard guard;
+        if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+            return common::Result<std::int64_t>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+
+        sqlite3_bind_int64(guard.stmt, 1, owner_user_id);
+        sqlite3_bind_int64(guard.stmt, 2, now_utc);
+
+        if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
+            return common::Result<std::int64_t>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+        return common::Result<std::int64_t>::ok(static_cast<std::int64_t>(sqlite3_changes(conn)));
     });
 }
 

@@ -38,6 +38,9 @@ public:
         const auth::AuthenticatedPrincipal& actor,
         const std::string& share_id);
 
+    common::Result<std::int64_t> purge_expired_shares(
+        const auth::AuthenticatedPrincipal& actor);
+
 private:
     std::string compute_status(
         const ShareLinkMetadata& link,

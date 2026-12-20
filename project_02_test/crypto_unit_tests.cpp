@@ -1,3 +1,4 @@
+#include <cctype>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -287,6 +288,60 @@ TEST_CASE(dh_share_unwrap_rejects_wrong_recipient_or_tampered_metadata) {
     REQUIRE_FALSE(sharing::DhSessionEngine::unwrap_note_key_as_recipient(
                       bad_salt, bob.private_key, note_id, "bob")
                       .is_ok());
+}
+
+TEST_CASE(x25519_public_key_fingerprint_is_deterministic_and_verifies_normalized_formats) {
+    auto bob = crypto::KeyManager::generate_x25519_keypair().value();
+    auto eve = crypto::KeyManager::generate_x25519_keypair().value();
+
+    auto fp1 = crypto::KeyManager::public_key_fingerprint(bob.public_key);
+    auto fp2 = crypto::KeyManager::public_key_fingerprint(bob.public_key);
+    auto eve_fp = crypto::KeyManager::public_key_fingerprint(eve.public_key);
+    REQUIRE_TRUE(fp1.is_ok());
+    REQUIRE_TRUE(fp2.is_ok());
+    REQUIRE_TRUE(eve_fp.is_ok());
+    REQUIRE_EQ(fp1.value(), fp2.value());
+    REQUIRE_EQ(fp1.value().size(), std::size_t{71});  // 64 hex + 7 colons
+    REQUIRE_NE(fp1.value(), eve_fp.value());
+
+    // Accepts exact formatted fingerprint
+    auto ok_exact = crypto::KeyManager::verify_public_key_fingerprint(bob.public_key, fp1.value());
+    REQUIRE_TRUE(ok_exact.is_ok());
+    REQUIRE_TRUE(ok_exact.value());
+
+    // Accepts uppercase raw hex without colons and surrounding whitespace
+    std::string raw_upper;
+    for (char c : fp1.value()) {
+        if (c != ':') {
+            raw_upper.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        }
+    }
+    auto ok_norm = crypto::KeyManager::verify_public_key_fingerprint(
+        bob.public_key, "  " + raw_upper + "\n");
+    REQUIRE_TRUE(ok_norm.is_ok());
+    REQUIRE_TRUE(ok_norm.value());
+
+    // Mismatched fingerprint returns false (not an input parse error)
+    auto mismatch = crypto::KeyManager::verify_public_key_fingerprint(bob.public_key, eve_fp.value());
+    REQUIRE_TRUE(mismatch.is_ok());
+    REQUIRE_FALSE(mismatch.value());
+
+    // Malformed fingerprints fail with InvalidInput
+    auto bad_len = crypto::KeyManager::verify_public_key_fingerprint(bob.public_key, "deadbeef");
+    REQUIRE_FALSE(bad_len.is_ok());
+    REQUIRE_EQ(bad_len.error().code, common::ErrorCode::InvalidInput);
+
+    auto bad_hex = crypto::KeyManager::verify_public_key_fingerprint(
+        bob.public_key, std::string(64, 'z'));
+    REQUIRE_FALSE(bad_hex.is_ok());
+    REQUIRE_EQ(bad_hex.error().code, common::ErrorCode::InvalidInput);
+}
+
+TEST_CASE(x25519_public_key_fingerprint_rejects_invalid_key_length) {
+    const std::vector<std::uint8_t> short_key(16, 0x42);
+    auto res = crypto::KeyManager::public_key_fingerprint(short_key);
+    REQUIRE_FALSE(res.is_ok());
+    REQUIRE_EQ(res.error().code, common::ErrorCode::InvalidInput);
 }
 
 int main() {

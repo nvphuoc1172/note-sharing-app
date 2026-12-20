@@ -1,71 +1,41 @@
-# Hiện trạng triển khai Lab02
+# Hiện trạng triển khai Lab02 & Đối chiếu yêu cầu đề bài
 
-Ngày rà soát: **04/12/2026**, múi giờ Asia/Bangkok. Mốc source đối chiếu: `36e6cf0` trên nhánh `main`; chức năng ứng dụng chủ yếu được thêm trong `706d8de`.
+Ngày cập nhật: **20/12/2026**, múi giờ Asia/Bangkok. Mốc commit gần nhất trên `main`: `1600a91` (kèm thay đổi đang chuẩn bị commit của phiên 20/12 cho Nhóm 1 & Nhóm 3).
 
-Repo đã có nền tảng client–server và xác thực. Chưa có luồng mã hóa, quản lý và chia sẻ ghi chú hoàn chỉnh. Đánh giá bên dưới dựa trên Git, source và tài liệu; không quy đổi số task thành phần trăm hoàn thành.
+---
 
-## 1. Các thay đổi đã ghi nhận
+## 1. Lịch sử đóng góp đã ghi nhận trong Git (tới `1600a91`)
 
-| Commit | Tác giả Git | Phần thay đổi |
-| --- | --- | --- |
-| `c0ae847` | Nguyễn Văn Phước | Khởi tạo repository với README. |
-| `4a4bc93` | Nguyễn Văn Phước | Thêm cấu trúc bài nộp, đề, hướng dẫn, kế hoạch và khung báo cáo. |
-| `706d8de` | `chauvsnhat` | Thêm CMake C++17, thư viện nhúng, source AUTH, server/CLI, SQLite, bộ test và tài liệu tích hợp. |
-| `36e6cf0` | Nguyễn Văn Phước | Cập nhật `.gitignore`, quy tắc cộng tác/nhật ký trong `AGENTS.md` và thêm `DESIGN.md`. |
-
-Theo xác nhận trong phiên 04/12, lấy tác giả commit làm căn cứ ghi nhận người thực hiện. Phần AUTH và scaffold trong `706d8de` được ghi cho Nhật (`chauvsnhat`), thay cho phân công Hà ở tài liệu cũ. Xem [kế hoạch cập nhật](KE_HOACH_LAB02.md).
-
-## 2. Đã có trong source
-
-| Hạng mục | Hiện trạng | Bằng chứng |
-| --- | --- | --- |
-| Build | CMake, chuẩn C++17, kiểm tra OpenSSL >= 3.0; target `note_server`, `note_cli` và hai bộ test. | [CMakeLists.txt](../project_02_source/CMakeLists.txt) |
-| Giao tiếp HTTP | Server, health endpoint, JSON envelope và API client; route AUTH đã được đăng ký. | [app_server.cpp](../project_02_source/src/server/app_server.cpp), [auth_routes.cpp](../project_02_source/src/server/auth_routes.cpp) |
-| Đăng ký/đăng nhập | Kiểm tra đầu vào, chặn username trùng không phân biệt hoa thường, lưu tài khoản và xác minh mật khẩu. | [auth_service.cpp](../project_02_source/src/auth/auth_service.cpp), [user_repository.cpp](../project_02_source/src/auth/user_repository.cpp) |
-| Bảo vệ mật khẩu | Salt ngẫu nhiên 16 byte; HMAC-SHA256 với server pepper, rồi PBKDF2-HMAC-SHA256; mặc định 210.000 vòng, hash 32 byte. | [password_hasher.cpp](../project_02_source/src/auth/password_hasher.cpp), [password_hasher.hpp](../project_02_source/include/noteshare/auth/password_hasher.hpp) |
-| Phiên JWT | Ký/kiểm tra HS256, claim bắt buộc, thời hạn UTC; logout ghi `jti` vào danh sách thu hồi. | [jwt_manager.cpp](../project_02_source/src/auth/jwt_manager.cpp), [auth_service.cpp](../project_02_source/src/auth/auth_service.cpp) |
-| Kiểm tra quyền | Xác thực Bearer token và so sánh chủ sở hữu; có endpoint tài khoản để kiểm tra truy cập chéo. Chưa đồng nghĩa đã bảo vệ API ghi chú vì API đó chưa có. | [access_control.cpp](../project_02_source/src/access_control/access_control.cpp) |
-| CLI và session | Có `ping`, `register`, `login`, `whoami`, `logout`; lưu phiên JSON theo profile hoặc đường dẫn chỉ định. | [client_main.cpp](../project_02_source/src/client/client_main.cpp), [session_store.cpp](../project_02_source/src/client/session_store.cpp) |
-| SQLite | Có bảng `users`, `revoked_tokens`, `notes`, `share_links`; bật foreign keys, WAL và busy timeout. | [database.cpp](../project_02_source/src/storage/database.cpp) |
-| Kiểm thử | Có 14 unit case, 6 integration case; bộ chạy nội bộ và CTest. | [thư mục test](../project_02_test), [test_framework.hpp](../project_02_test/test_framework.hpp) |
-
-## 3. Chưa triển khai đầy đủ
-
-| Task | Phần đã có | Phần còn thiếu | Người phụ trách mới |
+| Commit | Ngày | Tác giả Git | Nội dung chính |
 | --- | --- | --- | --- |
-| CRYPT-01 | Interface `INoteCryptoEngine`, kiểu `EncryptedNotePayload`. | Triển khai AES-256-GCM, định dạng file, xử lý toàn vẹn và test file thật. | Hà |
-| CRYPT-02 | Thiết kế khóa trong `DESIGN.md`. | Sinh/bọc/mở khóa ghi chú, `master_key`, metadata khóa, lưu và lấy lại khóa khi đăng nhập. | Hà |
-| APP-02 | Bảng `notes`, `NoteSummary`, client/server và kiểm tra quyền nền. | Storage/service CRUD, route và CLI upload/list/download/delete; ghép crypto. | Phong |
-| SHARE-01 | `ShareLinkMetadata` và luồng thiết kế. | Chọn DH theo xác nhận nhóm, trao đổi khóa, HKDF, bọc khóa ghi chú và kết thúc vòng đời khóa phiên. | Phước |
-| SHARE-02 | Bảng `share_links`, mã lỗi và tiền tố endpoint. | Tạo/mở/liệt kê/thu hồi link, ràng buộc người nhận, kiểm tra hết hạn và test qua restart. | Phước |
-| Tích hợp toàn bộ | Luồng AUTH có source và test HTTP. | Hai client truyền ghi chú mã hóa, người nhận giải mã, hết hạn/thu hồi/xóa có hiệu lực. | Cả nhóm |
+| `c0ae847`, `4a4bc93` | 29/11/2026 | Nguyễn Văn Phước | Khởi tạo repository, cấu trúc bài nộp, đề bài, kế hoạch và khung báo cáo. |
+| `706d8de` | 04/12/2026 | `chauvsnhat` (Nhật) | CMake C++17, thư viện nhúng, module AUTH, server/CLI nền, SQLite và 20 test AUTH. |
+| `36e6cf0`, `f279fde`, `7c1ebbf` | 04/12/2026 | Nguyễn Văn Phước | Cập nhật `.gitignore`, `AGENTS.md`, `DESIGN.md`, `DH_KEY_STORAGE.md`, giữ nhật ký local. |
+| `5ed7056` | 18/12/2026 | `chauvsnhat` (Nhật) | Triển khai AES-256-GCM/`NSEC` v1, tách khóa client, Notes CRUD (`blobs/`), X25519 DH, URL chia sẻ và 18 test crypto/E2E (tổng 38 test). |
+| `46bcbce`, `ec21e32`, `88e0ee7` | 18/12/2026 | Nguyễn Văn Phước | Merge `5ed7056` vào `main`, tổ chức lại kế hoạch 12 ngày theo yêu cầu đề bài. |
+| `1600a91` | 19/12/2026 | `ngthkhanhha` (Hà) | Thêm bản nháp báo cáo Markdown tạm `project_02_report/BAO_CAO_LAB02_TAM.md` (tự xác minh 38/38 PASS trên GCC 13.1.0 / OpenSSL 3.1.0). |
+| *(Đang chuẩn bị stage — 20/12)* | 20/12/2026 | Nguyễn Văn Phước | Bổ sung xác minh SHA-256 fingerprint khóa công khai `X25519` chống MITM, giới hạn số lượt truy cập `--max-uses` (đếm nguyên tử), API/CLI dọn link `purge-shares`, ẩn mật khẩu nhập tương tác CLI, +5 test mới (tổng **43/43 PASS**), bộ sơ đồ [DIAGRAMS.md](DIAGRAMS.md) và đồng bộ tài liệu. |
 
-Các biến `NOTESHARE_CRYPTO_SOURCES`, `NOTESHARE_NOTES_SOURCES`, `NOTESHARE_SHARING_SOURCES` trong CMake vẫn trống. Có schema hoặc interface không được đánh dấu là chức năng đã chạy.
+---
 
-## 4. Bằng chứng kiểm thử và giới hạn xác minh
+## 2. Bảng đối chiếu 1–1 yêu cầu [Lab02.pdf](Lab02.pdf) với hiện trạng xác minh
 
-- Đếm trực tiếp trong source: **14** `TEST_CASE` ở `auth_unit_tests.cpp`, **6** ở `auth_integration_tests.cpp`.
-- [README kiểm thử](../project_02_test/README.md) của commit `706d8de` ghi **20/20 PASS**, gồm HTTP loopback, profile session và giữ tài khoản/token thu hồi qua restart.
-- **Phiên này chưa build hoặc chạy lại các test.** Trên máy hiện tại chỉ tìm thấy GCC/MinGW 6.3.0 trong PATH; không tìm thấy CMake, Ninja, OpenSSL executable hoặc MSYS2 UCRT64 tại các đường dẫn chuẩn đã kiểm tra. WSL cũng chưa được cài.
-- Chưa có log chạy mới để xác nhận các phiên bản công cụ hoặc kết quả PASS trong tài liệu. Không lấy kết quả cũ làm bằng chứng vừa chạy lại.
-- Kiểm tra `git diff --check` trước và sau khi sửa tài liệu không báo lỗi whitespace. Đây không phải kiểm thử ứng dụng.
+| Yêu cầu trong đề `Lab02.pdf` | Triển khai thực tế trong `project_02_source/` | Bằng chứng kiểm thử (`43/43 PASS`) | Trạng thái |
+| --- | --- | --- | --- |
+| **Ngôn ngữ C++/Rust/Go & thư viện chuẩn** | C++17, OpenSSL 4.1.1 (`libcrypto`), SQLite 3.47.2, `cpp-httplib` 0.18.3, `nlohmann/json` 3.11.3. | Build Release 0 cảnh báo (`-Wall -Wextra -Wpedantic`) trên GCC 16.2.0 / CMake 4.5.2 / Ninja 1.13.2. | Đã xác minh |
+| **1. Xác thực người dùng & phiên JWT** | Đăng ký/đăng nhập, `HMAC-SHA256(pepper)` + `PBKDF2-HMAC-SHA256` (210k vòng) + random salt 16B, so sánh `CRYPTO_memcmp`, JWT `HS256`, thu hồi `jti` khi logout. | `auth_unit_tests` (14/14) + `auth_integration_tests` (6/6). | Đã xác minh |
+| **2. Mã hóa phía client (AES) & khóa riêng từng ghi chú** | `AES-256-GCM` (AEAD) với `note_key` ngẫu nhiên 32B/ghi chú, nonce 12B, tag 16B, AAD gắn `note_id`, gói `NSEC` v1; `master_key` tách bằng `PBKDF2 + HKDF` không rời client. | `crypto_unit_tests` (ca 1–7) + `e2e_integration_tests` (ca 1–2, kiểm tra đĩa không chứa plaintext) + demo CLI. | Đã xác minh |
+| **3. Mã hóa đầu-cuối (DH) & hủy khóa phiên** | Ephemeral `X25519` + `HKDF-SHA256` dẫn xuất khóa phiên bọc `note_key`, hủy khóa bằng `OPENSSL_cleanse`; bổ sung SHA-256 fingerprint khóa công khai (`--expect-fingerprint`) chống server tráo khóa. | `crypto_unit_tests` (ca 8–12) + `e2e_integration_tests` (ca 4, 5, 9) + demo CLI 3 user (`alice`, `bob`, `eve`). | Đã xác minh *(cần xác nhận X25519 với giảng viên nếu cần)* |
+| **4. Điều khiển chương trình (liệt kê, hủy chia sẻ, xóa)** | CLI `note_cli`: `upload`, `list`, `download`, `delete`, `fingerprint`, `share`, `shares`, `unshare`, `purge-shares`, `open`; ẩn mật khẩu nhập tương tác. | `e2e_integration_tests` (ca 1, 3, 7, 11) + demo CLI thực tế. | Đã xác minh |
+| **5. URL tạm thời & kiểm soát truy cập theo metadata** | URL `/api/v1/shares/<share_id>` kiểm tra đúng người nhận (`403`), thu hồi (`410`), hết hạn `now >= expires_at` (`410`), giới hạn số lượt `--max-uses` nguyên tử (`410`), dọn link `POST /api/v1/shares/purge`, bền vững qua restart. | `e2e_integration_tests` (ca 5–11) + demo CLI (gồm hết hạn theo đồng hồ thực `TTL=2s`, `--max-uses 1`, restart server). | Đã xác minh |
+| **6. Bộ kiểm thử (`project_02_test/`)** | 4 suite CTest (43 test cases) phủ đủ 4 nhóm yêu cầu của đề. | `ctest --test-dir build --output-on-failure -V`: **4/4 suite, 43/43 PASS (4.22s)**. | Đã xác minh |
+| **7. Báo cáo PDF (`project_02_report/*.pdf`) & sơ đồ** | Có bản nháp [BAO_CAO_LAB02_TAM.md](../project_02_report/BAO_CAO_LAB02_TAM.md) và bộ 6 sơ đồ [DIAGRAMS.md](DIAGRAMS.md); file chính thức [23120037-23120068-23120074-23120154.docx](../project_02_report/23120037-23120068-23120074-23120154.docx) chưa ghép nội dung cuối và chưa xuất PDF. | Chưa xuất PDF cuối; mục 10 (đóng góp thành viên) chưa chốt. | **Chưa hoàn tất** |
+| **8. Đóng gói ZIP (`23120037-23120068-23120074-23120154.zip`)** | Bố cục 3 thư mục đã sẵn sàng; cần dọn bản nháp tạm `BAO_CAO_LAB02_TAM.md` khỏi `project_02_report/` trước khi nén và kiểm thử giải nén sạch. | Chưa kiểm thử gói ZIP sạch. | **Chưa hoàn tất** |
 
-Lệnh tái hiện đã có trong [hướng dẫn build/test](README.md); Nhật phụ trách bàn giao và lưu log từ môi trường thực sự dùng để build.
+---
 
-## 5. Các điểm cần thống nhất trước khi ghép module
+## 3. Các điểm còn mở / việc cần hoàn thiện trước 29/12
 
-1. **API:** source dùng `/api/v1/...`, executable client là `note_cli`; `DESIGN.md` ban đầu dùng `/api/...` và `note_client`. Cần chốt hợp đồng mở rộng dựa trên phần đã có.
-2. **Lưu dữ liệu:** source hiện lưu bản mã dự kiến ở `notes.ciphertext_blob`; thiết kế ban đầu mô tả thư mục `blobs/`. Chưa tự đổi storage trong lần rà soát này.
-3. **Metadata khóa:** schema/request AUTH hiện chưa có `kdf_salt`, khóa DH công khai, khóa DH riêng đã bọc hoặc `owner_wrapped_key`. Schema share cũng chưa có người nhận và dữ liệu bọc khóa như thiết kế mục tiêu.
-4. **Tách mật khẩu và khóa:** client hiện gửi `password` cho server khi đăng ký/đăng nhập. Cần làm rõ dữ liệu dẫn xuất khóa phía client trước khi cam kết server không thể tái tạo khóa. Không mặc định chỉ tách salt/ngữ cảnh là đủ.
-5. **DH/KDF client:** chưa chốt thuật toán DH và KDF của `master_key`; AUTH server hiện đã dùng PBKDF2. Đây là hai phần khác nhau.
-6. **Phiên bản công cụ:** baseline ghi OpenSSL 3.x; tài liệu build/test ghi OpenSSL 4.1.1 và các phiên bản GCC/CMake cụ thể. CMake chỉ kiểm tra tối thiểu 3.0. Cần log thực tế để đối chiếu, chưa tự thay baseline.
-7. **Phân công:** comment cũ trong source vẫn có tên Hà ở AUTH và Nhật ở CRYPT. Dùng Git và kế hoạch ngày 04/12 để ghi nhận đóng góp; đồng bộ comment khi sửa module tương ứng.
-8. **Cấu hình demo:** server có secret/pepper fallback cố định dành cho phát triển và phát cảnh báo. Cần xác nhận cấu hình thực tế trước khi nghiệm thu môi trường dùng chung.
-
-## 6. Việc tiếp theo
-
-- Nhật: tái chạy baseline AUTH/scaffold trên toolchain thật, bàn giao log và hỗ trợ hợp đồng API/schema.
-- Hà, Phong, Phước: chốt các giao diện khóa, storage và chia sẻ trước khi làm các module còn thiếu; không tự chọn các phương án đang mở.
-- Mục tiêu **08/12** có luồng ghi chú cá nhân; **10/12** có chia sẻ đầu cuối; **13/12** hoàn thành kiểm tra chéo; **14–16/12** hoàn thiện báo cáo, đóng gói và dự phòng.
-- Chỉ cập nhật nội dung báo cáo trong `project_02_report/`; đợt rà soát này chưa sửa báo cáo hoặc mã nguồn ứng dụng.
+1. **Hoàn thiện báo cáo DOCX → PDF:** Hà ghép nội dung đã xác minh, các sơ đồ từ [DIAGRAMS.md](DIAGRAMS.md), số liệu test `43/43 PASS`, thống nhất bảng phiên bản công cụ và chốt Mục 10 cùng cả nhóm; xuất PDF và loại bỏ tệp nháp tạm `BAO_CAO_LAB02_TAM.md` trước khi đóng gói.
+2. **Chốt quyết định thiết kế mở:** xác nhận trong nhóm việc giữ cơ chế tách khóa `PBKDF2 + HKDF` hiện tại (ghi rõ giới hạn so với đề xuất `scrypt`/mật khẩu mở kho riêng ở [DH_KEY_STORAGE.md](DH_KEY_STORAGE.md)) và xác nhận `X25519` đáp ứng yêu cầu DH.
+3. **Kiểm tra chéo & đóng gói sạch (26–29/12):** Phong kiểm tra thủ công/ca biên CRUD, demo LAN (nếu cần), đóng gói ZIP và thử giải nén build/chạy lại trên thư mục mới; cả nhóm rà soát không để sót dữ liệu nhạy cảm hay binary tạm.

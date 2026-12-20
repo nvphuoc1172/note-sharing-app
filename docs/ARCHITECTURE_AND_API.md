@@ -119,7 +119,8 @@ project_02_source/
 | `GET /api/v1/notes` | `Authorization: Bearer <jwt>` | Không | `{"notes": [...]}` (`200`) |
 | `GET /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | Metadata ghi chú + `owner_wrapped_key` + `encrypted_blob` (`200`, chỉ chủ sở hữu) |
 | `DELETE /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | `{"note_id": "...", "deleted": true}` (`200`, chỉ chủ sở hữu; xóa `.bin` và cascade `share_links`) |
-| `POST /api/v1/shares` | `Authorization: Bearer <jwt>` | `{"note_id", "recipient_username", "eph_public_key", "share_salt", "wrapped_note_key", "expires_at"}` | `{"share_id", "share_path", "note_id", "recipient_username", "expires_at", "status": "active", ...}` (`201`) |
-| `GET /api/v1/shares` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`) |
-| `GET /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | Metadata chia sẻ + `eph_public_key`, `share_salt`, `wrapped_note_key`, `encrypted_blob` (`200`, chỉ đúng người nhận; `403` sai người nhận; `410` hết hạn/thu hồi) |
+| `POST /api/v1/shares` | `Authorization: Bearer <jwt>` | `{"note_id", "recipient_username", "eph_public_key", "share_salt", "wrapped_note_key", "expires_at", ["max_uses"]}` | `{"share_id", "share_path", "note_id", "recipient_username", "expires_at", "max_uses", "access_count", "status": "active", ...}` (`201`) |
+| `GET /api/v1/shares` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`; gồm `max_uses`, `access_count` và `status`: `active`/`expired`/`exhausted`/`revoked`) |
+| `GET /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | Metadata chia sẻ + `eph_public_key`, `share_salt`, `wrapped_note_key`, `encrypted_blob`, `max_uses`, `access_count` (`200`, chỉ đúng người nhận; `403` sai người nhận; `410` hết hạn/thu hồi/hết lượt) |
 | `DELETE /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | `{"share_id": "...", "revoked": true, "revoked_at": ...}` (`200`, chỉ chủ sở hữu) |
+| `POST /api/v1/shares/purge` | `Authorization: Bearer <jwt>` | `{}` | `{"purged_count": N}` (`200`, xóa các link đã hết hạn/thu hồi/hết lượt của chính chủ sở hữu) |

@@ -1,8 +1,8 @@
 # Lab 02 — Ứng dụng chia sẻ ghi chú bảo mật
 
-**Hiện trạng 04/12/2026:** đã có khung C++17/CMake, HTTP server/CLI và module xác thực; AES, CRUD ghi chú, DH và URL chia sẻ chưa có triển khai đầy đủ. Xem [tiến độ và bằng chứng](docs/STATUS.md), [kế hoạch phân công cập nhật](docs/KE_HOACH_LAB02.md) và [hướng dẫn build/test](docs/README.md).
+**Hiện trạng 20/12/2026:** Toàn bộ luồng chức năng cốt lõi (AUTH, `AES-256-GCM`/`NSEC` v1, Notes CRUD, `X25519` DH, URL tạm thời giới hạn thời hạn & số lượt, xác minh fingerprint khóa công khai, dọn link hết hạn và ẩn mật khẩu CLI) đã được cài đặt và xác minh **43/43 PASS (4/4 CTest suites)** trên Windows x64 MSYS2 UCRT64 (`GCC 16.2.0`, `CMake 4.5.2`, `OpenSSL 4.1.1`). Xem [hiện trạng & bảng đối chiếu](docs/STATUS.md), [kế hoạch 12 ngày](docs/KE_HOACH_12_NGAY.md), [bộ sơ đồ thiết kế](docs/DIAGRAMS.md) và [hướng dẫn build/test](docs/README.md).
 
-Tài liệu tổng hợp yêu cầu từ [Lab02.pdf](../Lab02.pdf), môn Nhập môn mã hóa mật mã, Bộ môn Công nghệ Tri thức. Đây là yêu cầu của bài tập, không phải danh sách chức năng đã triển khai.
+Tài liệu tổng hợp yêu cầu từ [Lab02.pdf](docs/Lab02.pdf), môn Nhập môn mã hóa mật mã, Bộ môn Công nghệ Tri thức. Đây là yêu cầu của bài tập, đối chiếu trạng thái triển khai tại [docs/STATUS.md](docs/STATUS.md).
 
 ## 1. Mục tiêu
 
@@ -65,7 +65,7 @@ Giao diện điều khiển chương trình cần cho phép người dùng:
 - Phải kiểm tra mức độ phù hợp, tính chuẩn hóa và khuyến nghị sử dụng thực tế của thư viện; hiểu cách dùng và cấu hình an toàn.
 - Liệt kê tên, phiên bản thư viện và công cụ trong báo cáo, bao gồm compiler nếu có, chẳng hạn GCC, Clang hoặc MSVC.
 
-**Baseline đã chốt:** C++17 CLI, demo Windows/MSYS2 UCRT64, CMake và OpenSSL; HTTP/JSON/SQLite đã có trong source. Kịch bản thiết kế là người nhận có tài khoản, không bắt buộc hai bên online cùng lúc. Thuật toán DH cụ thể, KDF và giao thức bảo vệ khóa phía client vẫn cần xác nhận; các khác biệt giữa thiết kế và triển khai được ghi trong [STATUS.md](docs/STATUS.md).
+**Baseline đã chốt:** C++17 CLI, demo Windows/MSYS2 UCRT64 (`GCC 16.2.0`, `CMake 4.5.2`, `Ninja 1.13.2`, `OpenSSL 4.1.1`), SQLite3 `3.47.2`, `cpp-httplib 0.18.3`, `nlohmann/json 3.11.3`. Chi tiết tiến độ và các điểm thiết kế còn mở được ghi tại [STATUS.md](docs/STATUS.md).
 
 ## 4. Yêu cầu kiểm thử
 

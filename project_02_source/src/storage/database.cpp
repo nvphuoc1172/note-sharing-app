@@ -153,6 +153,8 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
             wrapped_note_key   BLOB    NOT NULL,
             expires_at         INTEGER NOT NULL,
             revoked_at         INTEGER,
+            max_uses           INTEGER,
+            access_count       INTEGER NOT NULL DEFAULT 0,
             created_at         INTEGER NOT NULL,
             FOREIGN KEY (note_id) REFERENCES notes(note_id) ON DELETE CASCADE,
             FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
@@ -186,6 +188,25 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
         };
         for (const auto& [col, sql] : user_migrations) {
             if (!table_has_column(conn, "users", col)) {
+                char* err = nullptr;
+                if (sqlite3_exec(conn, sql, nullptr, nullptr, &err) != SQLITE_OK) {
+                    const std::string msg = err != nullptr ? err : "Schema migration failed";
+                    if (err != nullptr) {
+                        sqlite3_free(err);
+                    }
+                    return common::Result<void>::fail(common::ErrorCode::StorageError, msg);
+                }
+            }
+        }
+
+        const std::pair<const char*, const char*> share_migrations[] = {
+            {"max_uses",
+             "ALTER TABLE share_links ADD COLUMN max_uses INTEGER;"},
+            {"access_count",
+             "ALTER TABLE share_links ADD COLUMN access_count INTEGER NOT NULL DEFAULT 0;"},
+        };
+        for (const auto& [col, sql] : share_migrations) {
+            if (!table_has_column(conn, "share_links", col)) {
                 char* err = nullptr;
                 if (sqlite3_exec(conn, sql, nullptr, nullptr, &err) != SQLITE_OK) {
                     const std::string msg = err != nullptr ? err : "Schema migration failed";

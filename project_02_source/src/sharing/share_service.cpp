@@ -50,6 +50,9 @@ std::string ShareService::compute_status(
     if (now_utc >= link.expires_at) {
         return "expired";
     }
+    if (link.max_uses.has_value() && link.access_count >= *link.max_uses) {
+        return "exhausted";
+    }
     return "active";
 }
 
@@ -91,6 +94,11 @@ common::Result<ShareSummary> ShareService::create_share(
         return common::Result<ShareSummary>::fail(
             common::ErrorCode::InvalidInput,
             "expires_at must be strictly in the future (UTC Unix seconds)");
+    }
+    if (input.max_uses.has_value() && *input.max_uses <= 0) {
+        return common::Result<ShareSummary>::fail(
+            common::ErrorCode::InvalidInput,
+            "max_uses must be a positive integer when specified");
     }
 
     auto note_res = note_repo_->find_by_id(input.note_id);
@@ -143,6 +151,8 @@ common::Result<ShareSummary> ShareService::create_share(
     link.share_salt = input.share_salt;
     link.wrapped_note_key = input.wrapped_note_key;
     link.expires_at = input.expires_at;
+    link.max_uses = input.max_uses;
+    link.access_count = 0;
     link.created_at = now;
 
     auto saved_res = share_repo_->create_share(link);
@@ -161,6 +171,8 @@ common::Result<ShareSummary> ShareService::create_share(
     summary.recipient_username = recipient.username;
     summary.expires_at = input.expires_at;
     summary.revoked_at = std::nullopt;
+    summary.max_uses = input.max_uses;
+    summary.access_count = 0;
     summary.created_at = now;
     summary.status = "active";
     return common::Result<ShareSummary>::ok(std::move(summary));
@@ -194,6 +206,8 @@ common::Result<std::vector<ShareSummary>> ShareService::list_shares(
         s.recipient_username = row.recipient_username;
         s.expires_at = row.link.expires_at;
         s.revoked_at = row.link.revoked_at;
+        s.max_uses = row.link.max_uses;
+        s.access_count = row.link.access_count;
         s.created_at = row.link.created_at;
         s.status = compute_status(row.link, now);
         out.push_back(std::move(s));
@@ -244,6 +258,12 @@ common::Result<ShareAccessPayload> ShareService::open_share(
             common::ErrorCode::LinkExpired, "Share link has expired");
     }
 
+    if (link.max_uses.has_value() && link.access_count >= *link.max_uses) {
+        return common::Result<ShareAccessPayload>::fail(
+            common::ErrorCode::LinkExpired,
+            "Share link has reached its maximum access count");
+    }
+
     auto note_res = note_repo_->find_by_id(link.note_id);
     if (!note_res) {
         return common::Result<ShareAccessPayload>::fail(
@@ -259,6 +279,17 @@ common::Result<ShareAccessPayload> ShareService::open_share(
     if (!blob_res) {
         return common::Result<ShareAccessPayload>::fail(
             blob_res.error().code, blob_res.error().message);
+    }
+
+    auto consume_res = share_repo_->consume_share_access(link.share_id, now);
+    if (!consume_res) {
+        return common::Result<ShareAccessPayload>::fail(
+            consume_res.error().code, consume_res.error().message);
+    }
+    if (!consume_res.value()) {
+        return common::Result<ShareAccessPayload>::fail(
+            common::ErrorCode::LinkExpired,
+            "Share link has expired, been revoked, or reached its maximum access count");
     }
 
     std::string owner_username;
@@ -279,6 +310,8 @@ common::Result<ShareAccessPayload> ShareService::open_share(
     payload.wrapped_note_key = link.wrapped_note_key;
     payload.encrypted_blob = std::move(blob_res.value());
     payload.expires_at = link.expires_at;
+    payload.max_uses = link.max_uses;
+    payload.access_count = link.access_count + 1;
     payload.created_at = link.created_at;
     return common::Result<ShareAccessPayload>::ok(std::move(payload));
 }
@@ -317,6 +350,15 @@ common::Result<std::int64_t> ShareService::revoke_share(
         return common::Result<std::int64_t>::ok(*link.revoked_at);
     }
     return share_repo_->revoke_share(share_id, clock_->now_unix_seconds());
+}
+
+common::Result<std::int64_t> ShareService::purge_expired_shares(
+    const auth::AuthenticatedPrincipal& actor) {
+    if (!share_repo_) {
+        return common::Result<std::int64_t>::fail(
+            common::ErrorCode::InternalError, "Share repository is not configured");
+    }
+    return share_repo_->purge_inactive_by_owner(actor.user_id, clock_->now_unix_seconds());
 }
 
 }  // namespace noteshare::sharing

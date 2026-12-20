@@ -41,6 +41,10 @@ sharing::ShareSummary parse_share_summary(const nlohmann::json& j) {
     if (j.contains("revoked_at") && j["revoked_at"].is_number_integer()) {
         s.revoked_at = j["revoked_at"].get<std::int64_t>();
     }
+    if (j.contains("max_uses") && j["max_uses"].is_number_integer()) {
+        s.max_uses = j["max_uses"].get<std::int64_t>();
+    }
+    s.access_count = j.value("access_count", std::int64_t{0});
     s.created_at = j.value("created_at", std::int64_t{0});
     s.status = j.value("status", std::string{});
     return s;
@@ -411,7 +415,7 @@ common::Result<sharing::ShareSummary> ApiClient::create_share(
     std::string_view access_token,
     const sharing::CreateShareInput& input) const {
     auto cli = create_http_client(server_base_url_);
-    const nlohmann::json req_body = {
+    nlohmann::json req_body = {
         {"note_id", input.note_id},
         {"recipient_username", input.recipient_username},
         {"eph_public_key", common::base64url_encode(input.eph_public_key)},
@@ -419,6 +423,9 @@ common::Result<sharing::ShareSummary> ApiClient::create_share(
         {"wrapped_note_key", common::base64url_encode(input.wrapped_note_key)},
         {"expires_at", input.expires_at}
     };
+    if (input.max_uses.has_value()) {
+        req_body["max_uses"] = *input.max_uses;
+    }
     auto res = cli.Post(
         common::protocol::kSharesEndpointPrefix,
         bearer_headers(access_token),
@@ -489,6 +496,10 @@ common::Result<sharing::ShareAccessPayload> ApiClient::open_share(
     out.wrapped_note_key = std::move(wrapped_res.value());
     out.encrypted_blob = std::move(blob_res.value());
     out.expires_at = data.value("expires_at", std::int64_t{0});
+    if (data.contains("max_uses") && data["max_uses"].is_number_integer()) {
+        out.max_uses = data["max_uses"].get<std::int64_t>();
+    }
+    out.access_count = data.value("access_count", std::int64_t{0});
     out.created_at = data.value("created_at", std::int64_t{0});
     return common::Result<sharing::ShareAccessPayload>::ok(std::move(out));
 }
@@ -506,6 +517,22 @@ common::Result<std::int64_t> ApiClient::revoke_share(
         return common::Result<std::int64_t>::fail(parsed.error().code, parsed.error().message);
     }
     return common::Result<std::int64_t>::ok(parsed.value().value("revoked_at", std::int64_t{0}));
+}
+
+common::Result<std::int64_t> ApiClient::purge_expired_shares(
+    std::string_view access_token) const {
+    auto cli = create_http_client(server_base_url_);
+    auto res = cli.Post(
+        common::protocol::kSharesPurgeEndpoint,
+        bearer_headers(access_token),
+        "{}",
+        common::protocol::kJsonContentType);
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<std::int64_t>::fail(parsed.error().code, parsed.error().message);
+    }
+    return common::Result<std::int64_t>::ok(parsed.value().value("purged_count", std::int64_t{0}));
 }
 
 }  // namespace noteshare::client

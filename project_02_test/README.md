@@ -9,8 +9,8 @@ Thư mục này chứa toàn bộ bộ kiểm thử tự động (unit & integra
 - `test_framework.hpp`: Bộ khung chạy test C++17 độc lập (`TEST_CASE`, `REQUIRE_TRUE`, `REQUIRE_FALSE`, `REQUIRE_EQ`, `REQUIRE_NE`), xuất kết quả từng ca kiểm thử và mã thoát chuẩn cho CTest.
 - `auth_unit_tests.cpp` (**14 ca**): Kiểm thử Base64URL/Hex, băm mật khẩu (`PBKDF2-HMAC-SHA256` + salt + server pepper), vòng đời JWT (`HS256`), chống tấn công `alg: none`, thu hồi phiên và kiểm tra chủ sở hữu (`AccessControl`).
 - `auth_integration_tests.cpp` (**6 ca**): Kiểm thử tích hợp Client–Server AUTH qua HTTP loopback, cô lập profile session và bền vững tài khoản/token thu hồi qua restart.
-- `crypto_unit_tests.cpp` (**10 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + `HKDF-SHA256`, từ chối khóa yếu toàn 0 và từ chối sai người nhận/metadata.
-- `e2e_integration_tests.cpp` (**8 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
+- `crypto_unit_tests.cpp` (**12 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + `HKDF-SHA256`, từ chối khóa yếu toàn 0, từ chối sai người nhận/metadata, và tính/xác minh SHA-256 fingerprint khóa công khai `X25519`.
+- `e2e_integration_tests.cpp` (**11 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
 
 ---
 
@@ -28,13 +28,13 @@ ctest --test-dir build --output-on-failure -V
 Môi trường đã chạy xác minh thực tế:
 - Hệ điều hành: Windows x64 (MSYS2 UCRT64)
 - Compiler: `g++.exe (Rev7, Built by MSYS2 project) 16.2.0` (`-std=c++17 -Wall -Wextra -Wpedantic`, 0 warnings)
-- CMake `4.5.1`, Ninja `1.13.2`, OpenSSL `4.1.1`, SQLite `3.47.2`
+- CMake `4.5.2`, Ninja `1.13.2`, OpenSSL `4.1.1`, SQLite `3.47.2`
 
 ---
 
-## 3. Kết quả kiểm thử đã xác minh (**38/38 PASS — 4/4 CTest suites**)
+## 3. Kết quả kiểm thử đã xác minh (**43/43 PASS — 4/4 CTest suites**)
 
-1. **`auth_unit_tests` (14/14 PASS — 0.21s):**
+1. **`auth_unit_tests` (14/14 PASS — 0.15s):**
    - `base64url_and_hex_roundtrip_preserves_bytes`
    - `password_hasher_generates_distinct_random_salts_and_verifies`
    - `password_hasher_rejects_wrong_password_and_wrong_server_pepper`
@@ -50,7 +50,7 @@ Môi trường đã chạy xác minh thực tế:
    - `logout_revokes_token_immediately_before_expiry`
    - `access_control_rejects_missing_header_and_cross_user_ownership`
 
-2. **`auth_integration_tests` (6/6 PASS — 0.45s):**
+2. **`auth_integration_tests` (6/6 PASS — 0.53s):**
    - `http_health_register_login_and_whoami_end_to_end`
    - `http_duplicate_registration_and_invalid_credentials_are_rejected`
    - `http_missing_tampered_expired_and_logged_out_tokens_are_rejected`
@@ -58,7 +58,7 @@ Môi trường đã chạy xác minh thực tế:
    - `session_store_isolates_multiple_cli_profiles_on_same_machine`
    - `server_restart_preserves_registered_users_and_revoked_tokens`
 
-3. **`crypto_unit_tests` (10/10 PASS — 0.09s):**
+3. **`crypto_unit_tests` (12/12 PASS — 0.08s):**
    - `aes_gcm_roundtrip_preserves_text_binary_and_empty_payloads`
    - `nsec_binary_blob_pack_and_unpack_validates_magic_and_version`
    - `aes_gcm_rejects_tampered_ciphertext_tag_nonce_and_aad`
@@ -69,8 +69,10 @@ Môi trường đã chạy xác minh thực tế:
    - `x25519_ephemeral_dh_agrees_on_identical_shared_secret_and_unwraps_note_key`
    - `x25519_rejects_all_zero_low_order_public_key`
    - `dh_share_unwrap_rejects_wrong_recipient_or_tampered_metadata`
+   - `x25519_public_key_fingerprint_is_deterministic_and_verifies_normalized_formats`
+   - `x25519_public_key_fingerprint_rejects_invalid_key_length`
 
-4. **`e2e_integration_tests` (8/8 PASS — 1.55s):**
+4. **`e2e_integration_tests` (11/11 PASS — 3.45s):**
    - `e2e_personal_encrypted_note_upload_list_download_and_zero_knowledge_disk_check`
    - `e2e_wrong_password_cannot_unwrap_note_and_leaves_no_corrupt_output_file`
    - `e2e_cross_user_note_download_and_delete_are_forbidden`
@@ -79,3 +81,6 @@ Môi trường đã chạy xác minh thực tế:
    - `e2e_expired_share_is_rejected_at_boundary`
    - `e2e_revoked_share_and_deleted_note_reject_subsequent_access`
    - `e2e_server_restart_preserves_notes_shares_expiry_and_revocation`
+   - `e2e_share_verifies_recipient_fingerprint_and_blocks_key_substitution`
+   - `e2e_share_max_uses_enforces_one_time_and_counted_access`
+   - `e2e_purge_expired_shares_removes_only_inactive_links_of_owner`

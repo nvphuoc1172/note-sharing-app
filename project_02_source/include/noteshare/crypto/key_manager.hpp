@@ -127,6 +127,28 @@ public:
         const std::vector<std::uint8_t>& master_key,
         std::string_view username);
 
+    /**
+     * Computes a human-verifiable SHA-256 fingerprint for a 32-byte raw X25519
+     * public key using domain separation ("noteshare-v1:x25519-pub:").
+     * Format: 8 colon-separated groups of 8 lowercase hex characters (64 hex chars).
+     */
+    static common::Result<std::string> public_key_fingerprint(
+        const std::vector<std::uint8_t>& dh_public_key);
+
+    /**
+     * Normalizes a user-supplied fingerprint by removing ':', '-', and ASCII
+     * whitespace, lowercasing hex digits, and validating exact 64-char hex length.
+     */
+    static common::Result<std::string> normalize_fingerprint(std::string_view fingerprint);
+
+    /**
+     * Constant-time comparison between a 32-byte X25519 public key and an expected
+     * fingerprint string (accepts formatted or raw hex, case-insensitive).
+     */
+    static common::Result<bool> verify_public_key_fingerprint(
+        const std::vector<std::uint8_t>& dh_public_key,
+        std::string_view expected_fingerprint);
+
     static std::string canonical_username(std::string_view username);
 };
 
