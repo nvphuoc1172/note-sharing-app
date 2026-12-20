@@ -77,7 +77,7 @@ Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực 
 - `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực và kiểm soát quyền (14 test cases).
 - `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
 - `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client, X25519 DH và SHA-256 fingerprint khóa công khai (12 test cases).
-- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, xác minh fingerprint, giới hạn số lượt (`max_uses`), hết hạn/thu hồi, dọn link và khởi động lại server (11 test cases).
+- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link và khởi động lại server (12 test cases).
 
 ---
 
@@ -102,8 +102,9 @@ Mở cửa sổ PowerShell thứ hai. Sử dụng cờ `--profile <tên>` để 
 ```powershell
 $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 
-# Kiểm tra kết nối tới server
-.\build\note_cli.exe ping
+# Kiểm tra sức khỏe/kết nối tới server (hai tên lệnh tương đương)
+.\build\note_cli.exe health
+# hoặc: .\build\note_cli.exe ping
 
 # Đăng ký và đăng nhập cho người dùng thứ nhất (profile: alice)
 .\build\note_cli.exe --profile alice register --user alice --password MatKhauManh_2026!

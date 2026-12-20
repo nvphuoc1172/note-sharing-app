@@ -10,7 +10,7 @@ Thư mục này chứa toàn bộ bộ kiểm thử tự động (unit & integra
 - `auth_unit_tests.cpp` (**14 ca**): Kiểm thử Base64URL/Hex, băm mật khẩu (`PBKDF2-HMAC-SHA256` + salt + server pepper), vòng đời JWT (`HS256`), chống tấn công `alg: none`, thu hồi phiên và kiểm tra chủ sở hữu (`AccessControl`).
 - `auth_integration_tests.cpp` (**6 ca**): Kiểm thử tích hợp Client–Server AUTH qua HTTP loopback, cô lập profile session và bền vững tài khoản/token thu hồi qua restart.
 - `crypto_unit_tests.cpp` (**12 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + `HKDF-SHA256`, từ chối khóa yếu toàn 0, từ chối sai người nhận/metadata, và tính/xác minh SHA-256 fingerprint khóa công khai `X25519`.
-- `e2e_integration_tests.cpp` (**11 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
+- `e2e_integration_tests.cpp` (**12 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart và tranh chấp đồng thời), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
 
 ---
 
@@ -32,7 +32,9 @@ Môi trường đã chạy xác minh thực tế:
 
 ---
 
-## 3. Kết quả kiểm thử đã xác minh (**43/43 PASS — 4/4 CTest suites**)
+## 3. Kết quả kiểm thử đã xác minh (**44/44 PASS — 4/4 CTest suites**)
+
+Lần xác minh gần nhất chạy build Release bằng MSYS2 UCRT64 `g++ 13.1.0`, CMake `3.31.6`, OpenSSL `3.1.0`, generator `MinGW Makefiles`: **4/4 suite, 44/44 ca PASS (4.79s)**. E2E suite cũng chạy lặp 5 lần liên tiếp và đều đạt, bao gồm test tranh chấp `max_uses`. Baseline trước khi thêm kiểm thử truy cập đồng thời là 43/43.
 
 1. **`auth_unit_tests` (14/14 PASS — 0.15s):**
    - `base64url_and_hex_roundtrip_preserves_bytes`
@@ -72,7 +74,7 @@ Môi trường đã chạy xác minh thực tế:
    - `x25519_public_key_fingerprint_is_deterministic_and_verifies_normalized_formats`
    - `x25519_public_key_fingerprint_rejects_invalid_key_length`
 
-4. **`e2e_integration_tests` (11/11 PASS — 3.45s):**
+4. **`e2e_integration_tests` (12/12 PASS — 3.53s):**
    - `e2e_personal_encrypted_note_upload_list_download_and_zero_knowledge_disk_check`
    - `e2e_wrong_password_cannot_unwrap_note_and_leaves_no_corrupt_output_file`
    - `e2e_cross_user_note_download_and_delete_are_forbidden`
@@ -83,4 +85,5 @@ Môi trường đã chạy xác minh thực tế:
    - `e2e_server_restart_preserves_notes_shares_expiry_and_revocation`
    - `e2e_share_verifies_recipient_fingerprint_and_blocks_key_substitution`
    - `e2e_share_max_uses_enforces_one_time_and_counted_access`
+   - `e2e_concurrent_share_access_never_exceeds_max_uses`
    - `e2e_purge_expired_shares_removes_only_inactive_links_of_owner`

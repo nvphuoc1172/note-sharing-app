@@ -32,7 +32,7 @@ void print_usage(const char* prog) {
         << "  --session-file <path>  Explicit session JSON file path (overrides --profile)\n"
         << "  --help, -h             Show this help message\n\n"
         << "Authentication commands (AUTH-01 & AUTH-02):\n"
-        << "  ping                                                 Verify connectivity\n"
+        << "  ping, health                                         Verify server health/connectivity\n"
         << "  register --user <u> [--password <p>]                 Register account + X25519 keys\n"
         << "  register <username> <password>                       (positional shorthand)\n"
         << "  login    --user <u> [--password <p>]                 Authenticate & save session\n"
@@ -213,7 +213,7 @@ int main(int argc, char* argv[]) {
 
     noteshare::client::SecureNoteClient client(server_url);
 
-    if (cmd == "ping") {
+    if (cmd == "ping" || cmd == "health") {
         auto res = client.api().health_check();
         if (!res) {
             print_error(res.error());

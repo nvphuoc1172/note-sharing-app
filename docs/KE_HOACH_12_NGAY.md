@@ -165,18 +165,18 @@ Báo cáo PDF về tổng quan, thiết kế/kiến trúc, cài đặt, thách t
 
 **Đã có:**
 
-- Bản nháp báo cáo Markdown [BAO_CAO_LAB02_TAM.md](../project_02_report/BAO_CAO_LAB02_TAM.md) do Hà đẩy tại `1600a91`.
+- Báo cáo Markdown của Hà [BAO_CAO_HA.md](BAO_CAO_HA.md), gộp bản nháp và nhật ký kiểm tra chéo.
 - Bộ 6 sơ đồ thiết kế, phân cấp khóa, lược đồ DB và luồng hoạt động (Mermaid) tại [DIAGRAMS.md](DIAGRAMS.md) do Phước tạo ngày 20/12.
 - [DOCX báo cáo](../project_02_report/23120037-23120068-23120074-23120154.docx) là bản editable chính thức, chưa hoàn thiện nội dung cuối và chưa xuất PDF.
 
 **Phụ trách:**
 
-Hà hoàn thiện DOCX → PDF; Phước cung cấp bộ sơ đồ, bảng đối chiếu [STATUS.md](STATUS.md), nội dung phần chia sẻ/cải tiến và điều phối chốt mục 10; Phong chuẩn bị và kiểm thử gói ZIP sạch; Nhật rà phần AUTH/kiến trúc.
+Phước (leader) hoàn thiện DOCX → PDF, cung cấp nội dung tổng thể và điều phối chốt mục 10; Hà duy trì một file báo cáo Markdown và ghi kết quả kiểm tra chéo; Phong chuẩn bị và kiểm thử gói ZIP sạch; Nhật rà phần AUTH/kiến trúc.
 
 **Việc còn lại:**
 
 - [x] Tạo bộ sơ đồ kiến trúc, khóa, DB và luồng hoạt động tại [DIAGRAMS.md](DIAGRAMS.md) và lập bảng đối chiếu 1–1 với [Lab02.pdf](Lab02.pdf) tại [STATUS.md](STATUS.md).
-- [ ] Chuyển nội dung đã rà soát + xuất hình sơ đồ vào [23120037-23120068-23120074-23120154.docx](../project_02_report/23120037-23120068-23120074-23120154.docx), thống nhất bảng phiên bản công cụ và chốt Mục 10 (Bảng đánh giá thành viên). Không chèn code/ảnh code.
+- [ ] Phước (leader) chuyển nội dung đã rà soát + xuất hình sơ đồ vào [23120037-23120068-23120074-23120154.docx](../project_02_report/23120037-23120068-23120074-23120154.docx), thống nhất bảng phiên bản công cụ và chốt Mục 10 (Bảng đánh giá thành viên). Hà duy trì báo cáo Markdown [BAO_CAO_HA.md](BAO_CAO_HA.md) với các kết quả thuộc phần mình. Không chèn code/ảnh code vào DOCX.
 - [ ] Xuất PDF trong `project_02_report/`, kiểm tra bố cục, mục lục, số trang; xóa/di chuyển tệp nháp `BAO_CAO_LAB02_TAM.md` trước khi đóng gói.
 - [ ] Tạo ZIP `23120037-23120068-23120074-23120154.zip` có `project_02_source/`, `project_02_report/`, `project_02_test/`; giải nén sạch, build và demo lại; kiểm tra dữ liệu nhạy cảm.
 - [ ] Ngày 28–29/12 dự phòng kiểm tra bài nộp; xác nhận hạn chính thức, người nộp, đúng file và trạng thái nộp với nhóm.

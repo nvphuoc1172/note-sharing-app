@@ -4,6 +4,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "noteshare/client/secure_note_client.hpp"
@@ -542,6 +543,80 @@ TEST_CASE(e2e_share_max_uses_enforces_one_time_and_counted_access) {
 
         srv->stop();
     }
+}
+
+TEST_CASE(e2e_concurrent_share_access_never_exceeds_max_uses) {
+    TempDirGuard tmp("max_uses_concurrent");
+    auto clock = std::make_shared<ManualClock>(1765009500);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+    const std::vector<std::uint8_t> plaintext = {'c', 'o', 'n', 'c', 'u', 'r', 'r', 'e', 'n', 't'};
+    auto uploaded = cli.upload_note_bytes(alice, "AlicePass_2026!", "concurrent.txt", plaintext);
+    REQUIRE_TRUE(uploaded.is_ok());
+    auto share = cli.share_note(
+        alice, "AlicePass_2026!", uploaded.value().note_id, "bob", 600, 3);
+    REQUIRE_TRUE(share.is_ok());
+
+    constexpr int kWorkers = 12;
+    std::atomic<int> ready{0};
+    std::atomic<bool> start{false};
+    std::atomic<int> successes{0};
+    std::atomic<int> expired{0};
+    std::atomic<int> unexpected_errors{0};
+    std::vector<std::thread> workers;
+    workers.reserve(kWorkers);
+
+    for (int i = 0; i < kWorkers; ++i) {
+        workers.emplace_back([&, bob_session = bob, share_url = share.value().share_url]() {
+            ready.fetch_add(1, std::memory_order_release);
+            while (!start.load(std::memory_order_acquire)) {
+                std::this_thread::yield();
+            }
+
+            client::SecureNoteClient worker_cli(
+                "http://127.0.0.1:" + std::to_string(port), clock, 10000);
+            auto opened = worker_cli.open_shared_note_bytes(
+                bob_session, "BobPass_2026!", share_url);
+            if (opened) {
+                if (opened.value().plaintext == plaintext) {
+                    successes.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    unexpected_errors.fetch_add(1, std::memory_order_relaxed);
+                }
+            } else if (opened.error().code == common::ErrorCode::LinkExpired) {
+                expired.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                unexpected_errors.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+    }
+
+    while (ready.load(std::memory_order_acquire) != kWorkers) {
+        std::this_thread::yield();
+    }
+    start.store(true, std::memory_order_release);
+    for (auto& worker : workers) {
+        worker.join();
+    }
+
+    REQUIRE_EQ(successes.load(), 3);
+    REQUIRE_EQ(expired.load(), kWorkers - 3);
+    REQUIRE_EQ(unexpected_errors.load(), 0);
+    auto listed = cli.api().list_shares(alice.access_token);
+    REQUIRE_TRUE(listed.is_ok());
+    REQUIRE_EQ(listed.value().size(), std::size_t{1});
+    REQUIRE_EQ(listed.value()[0].access_count, std::int64_t{3});
+    REQUIRE_EQ(listed.value()[0].status, std::string("exhausted"));
+
+    srv_res.value()->stop();
 }
 
 TEST_CASE(e2e_purge_expired_shares_removes_only_inactive_links_of_owner) {

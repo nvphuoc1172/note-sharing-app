@@ -34,7 +34,7 @@ Người dùng có thể đăng ký, đăng nhập, lưu phiên JWT, tải tệp
 
 ## 1.3. Tính năng nâng cao
 
-Nội dung dùng AES-256-GCM tại client. Mỗi ghi chú có khóa ngẫu nhiên riêng; khóa được bọc cho chủ sở hữu hoặc người nhận qua X25519 tạm thời và HKDF-SHA256. Định dạng NSEC v1 đóng gói nonce, tag và ciphertext. E2E test kiểm tra tính toàn vẹn, quyền truy cập, server restart và trường hợp người gửi đã logout khi người nhận mở chia sẻ.
+Nội dung dùng AES-256-GCM tại client. Mỗi ghi chú có khóa ngẫu nhiên riêng; khóa được bọc cho chủ sở hữu hoặc người nhận qua X25519 tạm thời và HKDF-SHA256. Định dạng NSEC v1 đóng gói nonce, tag và ciphertext. Chia sẻ hỗ trợ kiểm tra fingerprint X25519, giới hạn lượt mở và dọn link không còn hoạt động. E2E test kiểm tra tính toàn vẹn, quyền truy cập, server restart, tranh chấp đồng thời ở giới hạn lượt và trường hợp người gửi đã logout khi người nhận mở chia sẻ.
 
 
 # 2. THIẾT KẾ VÀ KIẾN TRÚC
@@ -72,7 +72,7 @@ docs/DH_KEY_STORAGE.md đề xuất scrypt và mật khẩu mở kho riêng; đ�
 
 Luồng cá nhân: client đọc bytes, sinh note_key, mã hóa AES-256-GCM với AAD chứa note_id, đóng gói NSEC, bọc note_key bằng master_key rồi gửi blob và metadata. Khi tải xuống, client dẫn xuất lại master_key, mở note_key, xác thực tag và chỉ sau đó ghi file đích.
 
-Luồng chia sẻ: người gửi dùng ephemeral X25519 với public key người nhận, dẫn xuất session key qua HKDF, bọc note_key và gửi metadata cùng hạn dùng lên server. Khi mở link, server kiểm tra token, người nhận, thu hồi và hết hạn; client người nhận mở note_key rồi giải mã. Thu hồi không lấy lại dữ liệu đã tải.
+Luồng chia sẻ: người gửi dùng ephemeral X25519 với public key người nhận, dẫn xuất session key qua HKDF, bọc note_key và gửi metadata cùng hạn dùng lên server. Người gửi có thể so fingerprint public key với giá trị đã xác minh ngoài băng trước khi tạo link. Khi mở link, server kiểm tra token, người nhận, thu hồi, hết hạn và giới hạn lượt; client người nhận mở note_key rồi giải mã. Thu hồi không lấy lại dữ liệu đã tải.
 
 
 # 3. CHI TIẾT CÀI ĐẶT
@@ -85,7 +85,7 @@ Luồng chia sẻ: người gửi dùng ephemeral X25519 với public key ngư�
 
 ## 3.2. Quản lý phiên làm việc bằng token
 
-JWT có thời gian phát hành/hết hạn và được kiểm tra chữ ký/trạng thái thu hồi. Logout thu hồi token; API bảo vệ tài nguyên bằng xác thực và kiểm tra quyền. File session theo profile lưu URL server, user id, username, bearer token, thời gian và key bundle; không chứa master_key. Token phiên vẫn là thông tin xác thực cần bảo vệ.
+JWT có thời gian phát hành/hết hạn và được kiểm tra chữ ký/trạng thái thu hồi. Logout thu hồi token; API bảo vệ tài nguyên bằng xác thực và kiểm tra quyền. File session theo profile lưu URL server, user id, username, bearer token, thời gian và key bundle; không chứa master_key. Token phiên vẫn là thông tin xác thực cần bảo vệ. CLI có `ping` và bí danh `health` để kiểm tra endpoint sức khỏe.
 
 
 ## 3.3. Mã hóa và giải mã AES ở client
@@ -104,17 +104,17 @@ Private key DH dài hạn cũng được bọc theo ngữ cảnh username. Mã n
 
 Chia sẻ dùng X25519 ephemeral-static: người gửi tạo cặp khóa tạm, kết hợp private tạm với public người nhận; người nhận kết hợp private của mình với public tạm. HKDF-SHA256 dẫn xuất session key từ shared secret, salt và context; AES-GCM bọc/mở note_key. Test xác nhận hai phía khôi phục cùng khóa và từ chối public key toàn 0, sai người nhận hoặc metadata sửa.
 
-X25519 là trao đổi khóa dựa trên Diffie–Hellman đường cong elliptic; nhóm/giảng viên cần xác nhận thuật toán này đáp ứng đúng yêu cầu Lab02. Public key hiện lấy từ server; chưa có bằng chứng xác minh fingerprint qua kênh độc lập.
+X25519 là trao đổi khóa dựa trên Diffie–Hellman đường cong elliptic; nhóm/giảng viên cần xác nhận thuật toán này đáp ứng đúng yêu cầu Lab02. Client tính SHA-256 fingerprint cho public key 32 byte, chuẩn hóa định dạng fingerprint và so sánh trước khi tạo share nếu có `--expect-fingerprint`. Cơ chế chỉ chống tráo khóa khi fingerprint kỳ vọng được xác minh qua kênh độc lập; lấy fingerprint từ cùng server không tự xác thực server. Chưa có pinning hoặc quy trình quản lý key rotation/key_id.
 
 
 ## 3.6. Liệt kê, hủy chia sẻ và xóa ghi chú
 
-API ghi chú hỗ trợ upload/list/download/delete. Test tích hợp xác nhận người khác không thể tải/xóa ghi chú; xóa ghi chú xóa blob và link liên quan. Chủ sở hữu liệt kê và thu hồi link. Thu hồi chặn lần mở tiếp theo qua server nhưng không xóa dữ liệu người nhận đã tải trước.
+API ghi chú hỗ trợ upload/list/download/delete. Test tích hợp xác nhận người khác không thể tải/xóa ghi chú; xóa ghi chú xóa blob và link liên quan. Chủ sở hữu liệt kê, thu hồi và dọn link chia sẻ. Thu hồi chặn lần mở tiếp theo qua server nhưng không xóa dữ liệu người nhận đã tải trước.
 
 
 ## 3.7. URL tạm thời và kiểm soát thời gian truy cập
 
-Link gắn share_id, chủ sở hữu, người nhận, ghi chú, expires_at và trạng thái thu hồi. Server chỉ trả nội dung cho đúng người nhận; hết hạn được áp dụng với điều kiện now >= expires_at. Test kiểm tra link hoạt động trước hạn, từ chối tại ranh giới, sau thu hồi và giữ trạng thái qua restart.
+Link gắn share_id, chủ sở hữu, người nhận, ghi chú, expires_at, max_uses và access_count. Server chỉ trả nội dung cho đúng người nhận; hết hạn được áp dụng với điều kiện now >= expires_at. Bộ đếm lượt được tăng bằng cập nhật SQLite có điều kiện, từ chối khi chạm giới hạn. Lệnh `purge-shares` xóa link đã thu hồi, hết hạn hoặc hết lượt của chủ sở hữu gọi lệnh; việc dọn hiện là thao tác thủ công. Test kiểm tra link hoạt động trước hạn, từ chối tại ranh giới, giới hạn tuần tự/đồng thời, dọn đúng chủ sở hữu và giữ trạng thái qua restart.
 
 
 ## 3.8. Kỹ thuật cài đặt, tối ưu và kết quả thực tiễn
@@ -173,27 +173,27 @@ Auth unit: 14/14 pass, gồm hash/password, salt/pepper, đăng ký trùng/yếu
 
 ## 6.3. Kiểm thử mã hóa, giải mã và bảo vệ khóa
 
-Crypto unit: 10/10 pass. Gồm round-trip văn bản/nhị phân/rỗng; NSEC magic/version; từ chối ciphertext/tag/nonce/AAD/note_key sai; tách khóa; bọc/mở note_key và DH private key; X25519 và sai người nhận/metadata. E2E xác nhận tải lại đúng bytes và sai mật khẩu không tạo file đầu ra hỏng.
+Crypto unit: 12/12 pass. Gồm round-trip văn bản/nhị phân/rỗng; NSEC magic/version; từ chối ciphertext/tag/nonce/AAD/note_key sai; tách khóa; bọc/mở note_key và DH private key; X25519 và sai người nhận/metadata; fingerprint SHA-256 xác định, chuẩn hóa định dạng và từ chối key length sai. E2E xác nhận tải lại đúng bytes và sai mật khẩu không tạo file đầu ra hỏng.
 
 
 ## 6.4. Kiểm thử URL hết hạn và giới hạn truy cập
 
-E2E xác nhận người khác không tải ghi chú, sai người nhận bị Forbidden, link thu hồi/hết hạn bị từ chối và trạng thái giữ qua restart. Test dùng đồng hồ giả lập để xác minh link trước hạn và từ chối tại now >= expires_at; chưa thay thế xác nhận chính sách thời hạn theo đề.
+E2E xác nhận người khác không tải ghi chú, sai người nhận bị Forbidden, link thu hồi/hết hạn/hết lượt bị từ chối và trạng thái giữ qua restart. Test dùng đồng hồ giả lập để xác minh link trước hạn và từ chối tại now >= expires_at; test riêng kiểm tra số lượt tối đa và purge chỉ xóa link không hoạt động của đúng chủ sở hữu.
 
 
 ## 6.5. Kiểm thử trao đổi khóa và mã hóa đầu cuối
 
-Unit test xác nhận X25519 hai phía tạo shared secret tương thích, bọc/mở note_key, từ chối sai người nhận và metadata sửa. E2E chạy Alice/Bob qua server loopback; Alice logout trước khi Bob mở link, Bob khôi phục đúng bytes, người nhận khác bị từ chối. Chống server thay public key chưa được kiểm thử.
+Unit test xác nhận X25519 hai phía tạo shared secret tương thích, bọc/mở note_key, từ chối sai người nhận và metadata sửa; fingerprint có tính xác định, hỗ trợ định dạng chuẩn hóa và từ chối khóa sai độ dài. E2E xác nhận fingerprint sai chặn tạo link, fingerprint đúng cho phép Bob mở và khôi phục bytes. Alice/Bob chạy qua server loopback; Alice logout trước khi Bob mở link, người nhận khác bị từ chối. Việc xác minh fingerprint vẫn cần kênh ngoài băng.
 
 
 ## 6.6. Kết quả kiểm thử
 
-CTest: 4/4 suite pass. Chạy trực tiếp: auth_unit_tests 14/14, auth_integration_tests 6/6, crypto_unit_tests 10/10, e2e_integration_tests 8/8; tổng 38/38 test pass, không có test fail. Release build hoàn tất cho note_server, note_cli và các target test. Kết quả này gắn với source trong workspace tại ngày chạy, không đồng nghĩa mọi yêu cầu đã nghiệm thu.
+Sau bổ sung fingerprint, giới hạn lượt, purge và test concurrency, CTest đạt 4/4 suite, tổng 44/44 pass: auth_unit_tests 14/14, auth_integration_tests 6/6, crypto_unit_tests 12/12 và e2e_integration_tests 12/12. Release build hoàn tất cho note_server, note_cli và các target test. E2E suite được chạy lặp 5 lần liên tiếp, cả 5 lần đều pass. Kết quả này gắn với source tại commit 72134eb cộng các thay đổi worktree nêu trong nhật ký bên dưới; chưa đồng nghĩa mọi yêu cầu học phần đã được giảng viên nghiệm thu.
 
 
 ## 6.7. Hạn chế của kiểm thử
 
-Test dùng loopback, dữ liệu nhỏ tổng hợp và đồng hồ giả lập; chưa thay thế demo trên hai máy hoặc kiểm tra tải. Chưa xác minh X25519 được giảng viên chấp nhận, fingerprint public key, đổi khóa/chia sẻ cũ, ACL file session trên Windows hoặc phục hồi khi quên mật khẩu. Chưa nghiệm thu trên gói sạch ở môi trường triển khai.
+Test dùng loopback, dữ liệu nhỏ tổng hợp và đồng hồ giả lập; chưa thay thế demo trên hai máy hoặc kiểm tra tải hệ thống. Đã kiểm tra 12 yêu cầu đồng thời với giới hạn 3 lượt: đúng 3 lượt được cấp, 9 lượt bị từ chối; E2E suite lặp 5 lần đều pass. Nhóm vẫn cần xác nhận X25519 được giảng viên chấp nhận, thống nhất quy trình đổi khóa/chia sẻ cũ, rà ACL file session trên Windows, phục hồi khi quên mật khẩu và nghiệm thu gói sạch.
 
 
 # 7. TỰ ĐÁNH GIÁ
@@ -206,7 +206,7 @@ Các luồng chính có phân lớp client/server và test tự động. AES-GCM
 
 ## 7.2. Hạn chế
 
-KDF chưa thống nhất với phương án đề xuất; xác minh public key chưa có bằng chứng; chưa có quy trình đầy đủ cho đổi khóa và chia sẻ cũ; chưa đánh giá bảo vệ session/token trên thiết bị thật. Thu hồi link không lấy lại bản đã tải. Test chưa bao phủ rủi ro vận hành ngoài fixture.
+KDF chưa thống nhất với phương án đề xuất; fingerprint không thay thế xác minh qua kênh độc lập; chưa có quy trình đầy đủ cho đổi khóa và chia sẻ cũ; chưa đánh giá bảo vệ session/token trên thiết bị thật. Thu hồi link không lấy lại bản đã tải. Test chưa bao phủ tải lớn hoặc rủi ro vận hành ngoài fixture.
 
 
 # 8. CẢI TIẾN TƯƠNG LAI
@@ -214,7 +214,7 @@ KDF chưa thống nhất với phương án đề xuất; xác minh public key c
 
 ## 8.1. Các cải tiến đề xuất
 
-Thống nhất KDF và chính sách đổi tham số; thiết kế fingerprint hoặc xác minh public key qua kênh độc lập; chuẩn hóa phiên bản key bundle/AAD; đánh giá bảo vệ session token bằng cơ chế lưu an toàn của hệ điều hành; bổ sung demo hai client và kiểm tra gói sạch. Thay đổi crypto cần kế hoạch tương thích dữ liệu cũ.
+Thống nhất KDF và chính sách đổi tham số; hoàn thiện quy trình xác minh fingerprint, key rotation và xử lý share cũ; chuẩn hóa phiên bản key bundle/AAD; đánh giá bảo vệ session token bằng cơ chế lưu an toàn của hệ điều hành; bổ sung demo hai client và kiểm tra gói sạch. Thay đổi crypto cần kế hoạch tương thích dữ liệu cũ.
 
 
 ## 8.2. Các tính năng bổ sung
@@ -239,5 +239,34 @@ Có thể bổ sung quy trình khôi phục khóa có cảnh báo giới hạn, 
 
 
 > Mục 10 (đánh giá thành viên) đang để trống trong bản nguồn vì chưa có số liệu đóng góp được xác nhận.
+
+
+# 11. NHẬT KÝ THỰC HIỆN VÀ KIỂM TRA CHÉO CỦA HÀ
+
+## 11.1. Kiểm tra fingerprint X25519
+
+Đã đối chiếu `KeyManager::public_key_fingerprint`, luồng chia sẻ và test. Fingerprint là SHA-256 trên domain string cùng public key X25519 32 byte; đầu vào sai độ dài hoặc sai định dạng bị từ chối. Test E2E dùng fingerprint Charlie thay Bob và xác nhận share không được tạo; dùng fingerprint Bob thì Bob mở và giải mã đúng bytes. Giới hạn: người dùng phải xác minh fingerprint qua kênh độc lập; chưa có pinning hoặc quản lý rotation/key_id.
+
+## 11.2. Kiểm tra `--max-uses`
+
+CLI và service từ chối giới hạn không dương. SQLite tăng `access_count` qua một câu UPDATE có điều kiện link còn hiệu lực và `access_count < max_uses`; chỉ yêu cầu cập nhật đúng một dòng mới được cấp payload. Test tuần tự kiểm tra giới hạn 1 và 2, lần mở vượt giới hạn bị từ chối và trạng thái giữ sau restart. Test concurrency dùng 12 client cùng lúc với giới hạn 3: có đúng 3 lượt thành công, 9 lượt nhận lỗi hết hạn/hết lượt, bộ đếm cuối bằng 3. Ca mới: `e2e_concurrent_share_access_never_exceeds_max_uses`.
+
+## 11.3. Kiểm tra `purge-shares`
+
+Route `POST /api/v1/shares/purge` yêu cầu JWT. Repository chỉ xóa link của chủ sở hữu gọi lệnh nếu link bị thu hồi, hết hạn hoặc hết lượt. E2E xác nhận Alice purge đúng 3 link không hoạt động của Alice, link hoạt động và link của Bob không bị xóa; Bob purge link của mình riêng. Đây là dọn metadata/link phía server, không xóa dữ liệu người nhận đã tải.
+
+## 11.4. Bổ sung CLI `health` và kết quả build/test
+
+API health và lệnh CLI `ping` đã tồn tại; bổ sung `health` làm bí danh để dễ nhận biết, dùng cùng endpoint và logic. Đã chạy `health` và `ping` với server cục bộ; cả hai báo kết nối thành công.
+
+Build Release và CTest chạy trên Windows x64 MSYS2 UCRT64: GCC 13.1.0, CMake/CTest 3.31.6, OpenSSL 3.1.0, generator MinGW Makefiles. Kết quả: 4/4 suite, 44/44 test pass trong 4.79 giây; E2E suite lặp 5 lần, cả 5 lần pass. Build tạm ngoài repository đã được dọn sau kiểm tra.
+
+Các ca kiểm thử trực tiếp liên quan: `x25519_public_key_fingerprint_is_deterministic_and_verifies_normalized_formats`, `x25519_public_key_fingerprint_rejects_invalid_key_length`, `e2e_share_verifies_recipient_fingerprint_and_blocks_key_substitution`, `e2e_share_max_uses_enforces_one_time_and_counted_access`, `e2e_concurrent_share_access_never_exceeds_max_uses` và `e2e_purge_expired_shares_removes_only_inactive_links_of_owner`. Source được rà ở `project_02_source/src/crypto/key_manager.cpp`, `project_02_source/src/client/secure_note_client.cpp`, `project_02_source/src/sharing/share_service.cpp`, `project_02_source/src/sharing/share_repository.cpp` và `project_02_source/src/server/share_routes.cpp`.
+
+## 11.5. Đối chiếu phạm vi đề và phân công
+
+Theo bảng yêu cầu trong `docs/STATUS.md` và nội dung đề được dẫn ở README, các nhóm chức năng cơ bản đã có: xác thực, AES phía client và bảo vệ khóa, DH/chia sẻ đầu-cuối, CRUD ghi chú, URL tạm với kiểm tra người nhận/hạn dùng và các nhóm test. Giới hạn lượt và xác thực là phần mở rộng đã có. Đề còn nêu tự động xóa dữ liệu hết hạn như khả năng mở rộng; hiện có lệnh purge thủ công, chưa có tác vụ nền.
+
+Các việc còn lại là hoàn thiện báo cáo PDF/ZIP và xác nhận X25519 được chấp nhận cho yêu cầu DH. Theo phân công Hà đã xác nhận, DOCX/PDF tổng thể do Phước (leader) phụ trách; file Markdown này lưu báo cáo và kết quả kiểm tra chéo của Hà. Không đưa mã nguồn vào báo cáo nộp.
 
 
