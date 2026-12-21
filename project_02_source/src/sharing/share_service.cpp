@@ -239,26 +239,34 @@ common::Result<ShareAccessPayload> ShareService::open_share(
     }
 
     const auto& link = share_res.value().value();
+    const std::int64_t now = clock_->now_unix_seconds();
 
     // Enforce designated recipient first so unauthorized users cannot probe link status.
     if (actor.user_id != link.recipient_user_id) {
+        (void)share_repo_->record_access_log(
+            link.share_id, actor.user_id, actor.username, "denied_forbidden", now);
         return common::Result<ShareAccessPayload>::fail(
             common::ErrorCode::Forbidden,
             "Access denied: this share link is restricted to another recipient");
     }
 
     if (link.revoked_at.has_value()) {
+        (void)share_repo_->record_access_log(
+            link.share_id, actor.user_id, actor.username, "denied_revoked", now);
         return common::Result<ShareAccessPayload>::fail(
             common::ErrorCode::LinkExpired, "Share link has been revoked by its owner");
     }
 
-    const std::int64_t now = clock_->now_unix_seconds();
     if (now >= link.expires_at) {
+        (void)share_repo_->record_access_log(
+            link.share_id, actor.user_id, actor.username, "denied_expired", now);
         return common::Result<ShareAccessPayload>::fail(
             common::ErrorCode::LinkExpired, "Share link has expired");
     }
 
     if (link.max_uses.has_value() && link.access_count >= *link.max_uses) {
+        (void)share_repo_->record_access_log(
+            link.share_id, actor.user_id, actor.username, "denied_exhausted", now);
         return common::Result<ShareAccessPayload>::fail(
             common::ErrorCode::LinkExpired,
             "Share link has reached its maximum access count");
@@ -287,10 +295,14 @@ common::Result<ShareAccessPayload> ShareService::open_share(
             consume_res.error().code, consume_res.error().message);
     }
     if (!consume_res.value()) {
+        (void)share_repo_->record_access_log(
+            link.share_id, actor.user_id, actor.username, "denied_unavailable", now);
         return common::Result<ShareAccessPayload>::fail(
             common::ErrorCode::LinkExpired,
             "Share link has expired, been revoked, or reached its maximum access count");
     }
+    (void)share_repo_->record_access_log(
+        link.share_id, actor.user_id, actor.username, "granted", now);
 
     std::string owner_username;
     auto owner_res = user_repo_->find_by_id(link.owner_user_id);
@@ -359,6 +371,39 @@ common::Result<std::int64_t> ShareService::purge_expired_shares(
             common::ErrorCode::InternalError, "Share repository is not configured");
     }
     return share_repo_->purge_inactive_by_owner(actor.user_id, clock_->now_unix_seconds());
+}
+
+common::Result<std::vector<ShareAccessLogEntry>> ShareService::list_share_logs(
+    const auth::AuthenticatedPrincipal& actor,
+    const std::string& share_id) {
+    if (!share_repo_) {
+        return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+            common::ErrorCode::InternalError, "Share repository is not configured");
+    }
+    if (!is_safe_share_id(share_id)) {
+        return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+            common::ErrorCode::InvalidInput, "Malformed share_id");
+    }
+
+    auto share_res = share_repo_->find_by_id(share_id);
+    if (!share_res) {
+        return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+            share_res.error().code, share_res.error().message);
+    }
+    if (!share_res.value().has_value()) {
+        return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+            common::ErrorCode::NotFound, "Share link not found");
+    }
+
+    const auto& link = share_res.value().value();
+    auto owner_check = access_control::AccessControl::require_resource_owner(
+        actor, link.owner_user_id, "share link");
+    if (!owner_check) {
+        return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+            owner_check.error().code, owner_check.error().message);
+    }
+
+    return share_repo_->list_access_logs(share_id);
 }
 
 }  // namespace noteshare::sharing

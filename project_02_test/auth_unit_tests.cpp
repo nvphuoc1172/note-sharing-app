@@ -327,6 +327,43 @@ TEST_CASE(access_control_rejects_missing_header_and_cross_user_ownership) {
     REQUIRE_EQ(cross_access.error().code, ErrorCode::Forbidden);
 }
 
+TEST_CASE(login_rate_limiting_locks_after_five_failures_and_resets_after_lockout) {
+    AuthTestFixture fx;
+    REQUIRE_TRUE(fx.auth->register_user("frank", "FrankPass_1234").is_ok());
+    REQUIRE_TRUE(fx.auth->register_user("grace", "GracePass_1234").is_ok());
+
+    // 5 consecutive failed logins within 5 minutes trigger a 60s lockout
+    for (int i = 0; i < AuthService::kMaxFailedLoginAttempts; ++i) {
+        auto fail_res = fx.auth->login("frank", "WrongPassword!");
+        REQUIRE_FALSE(fail_res.is_ok());
+        REQUIRE_EQ(fail_res.error().code, ErrorCode::Unauthorized);
+    }
+
+    // Even with the correct password, Frank is locked out for 60s (case-insensitive)
+    fx.clock->set_unix_seconds(fx.clock->now_unix_seconds() + 10);
+    auto locked_res = fx.auth->login("FRANK", "FrankPass_1234");
+    REQUIRE_FALSE(locked_res.is_ok());
+    REQUIRE_EQ(locked_res.error().code, ErrorCode::Forbidden);
+
+    // Other users are unaffected
+    REQUIRE_TRUE(fx.auth->login("grace", "GracePass_1234").is_ok());
+
+    // Once lockout expires (> 60s), valid login succeeds and resets the counter
+    fx.clock->set_unix_seconds(fx.clock->now_unix_seconds() + 51);
+    REQUIRE_TRUE(fx.auth->login("frank", "FrankPass_1234").is_ok());
+
+    // Window reset check: 3 failures, then >300s gap, then 3 more failures -> not locked
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE_EQ(fx.auth->login("frank", "Wrong1!").error().code, ErrorCode::Unauthorized);
+    }
+    fx.clock->set_unix_seconds(
+        fx.clock->now_unix_seconds() + AuthService::kFailedLoginWindowSeconds + 1);
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE_EQ(fx.auth->login("frank", "Wrong2!").error().code, ErrorCode::Unauthorized);
+    }
+    REQUIRE_TRUE(fx.auth->login("frank", "FrankPass_1234").is_ok());
+}
+
 int main() {
     return noteshare::testing::run_all_tests("auth_unit_tests");
 }

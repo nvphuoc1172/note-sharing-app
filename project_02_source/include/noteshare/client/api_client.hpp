@@ -87,6 +87,10 @@ public:
     common::Result<std::int64_t> purge_expired_shares(
         std::string_view access_token) const;
 
+    common::Result<std::vector<sharing::ShareAccessLogEntry>> list_share_logs(
+        std::string_view access_token,
+        std::string_view share_id) const;
+
 private:
     common::Result<nlohmann::json> parse_envelope(
         const httplib::Result& res) const;

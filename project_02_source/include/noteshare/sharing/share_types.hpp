@@ -70,4 +70,13 @@ struct ShareAccessPayload {
     std::int64_t created_at = 0;
 };
 
+struct ShareAccessLogEntry {
+    std::int64_t log_id = 0;
+    std::string share_id;
+    std::int64_t accessor_user_id = 0;
+    std::string accessor_username;
+    std::string outcome;
+    std::int64_t accessed_at = 0;
+};
+
 }  // namespace noteshare::sharing

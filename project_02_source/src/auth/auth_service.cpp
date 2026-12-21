@@ -210,6 +210,15 @@ common::Result<AuthSession> AuthService::login(
             common::ErrorCode::Unauthorized, "Invalid username or password");
     }
 
+    const std::string canonical_user = crypto::KeyManager::canonical_username(username);
+    const std::int64_t now = clock_->now_unix_seconds();
+    if (auto remaining = check_login_lockout(canonical_user, now); remaining.has_value()) {
+        return common::Result<AuthSession>::fail(
+            common::ErrorCode::Forbidden,
+            "Too many failed login attempts. Account temporarily locked; try again in " +
+                std::to_string(*remaining) + "s");
+    }
+
     auto user_res = repository_->find_by_username(std::string(username));
     if (!user_res) {
         return common::Result<AuthSession>::fail(
@@ -218,6 +227,7 @@ common::Result<AuthSession> AuthService::login(
 
     if (!user_res.value().has_value()) {
         password_hasher_.perform_dummy_verify(password);
+        record_failed_login(canonical_user, now);
         return common::Result<AuthSession>::fail(
             common::ErrorCode::Unauthorized, "Invalid username or password");
     }
@@ -235,9 +245,12 @@ common::Result<AuthSession> AuthService::login(
     }
 
     if (!verify_res.value()) {
+        record_failed_login(canonical_user, now);
         return common::Result<AuthSession>::fail(
             common::ErrorCode::Unauthorized, "Invalid username or password");
     }
+
+    clear_failed_logins(canonical_user);
 
     auto issued_res = jwt_manager_.issue_token(user.user_id, user.username);
     if (!issued_res) {
@@ -340,6 +353,45 @@ common::Result<void> AuthService::logout(std::string_view raw_jwt_token) {
     const auto& p = principal_res.value();
     return repository_->revoke_token(
         p.token_jti, p.user_id, p.expires_at, clock_->now_unix_seconds());
+}
+
+std::optional<std::int64_t> AuthService::check_login_lockout(
+    const std::string& canonical_user,
+    std::int64_t now) const {
+    std::lock_guard<std::mutex> lock(login_attempts_mutex_);
+    auto it = login_attempts_.find(canonical_user);
+    if (it == login_attempts_.end()) {
+        return std::nullopt;
+    }
+    if (it->second.locked_until > now) {
+        return it->second.locked_until - now;
+    }
+    return std::nullopt;
+}
+
+void AuthService::record_failed_login(const std::string& canonical_user, std::int64_t now) {
+    std::lock_guard<std::mutex> lock(login_attempts_mutex_);
+    auto& state = login_attempts_[canonical_user];
+    if (state.locked_until > 0 && now >= state.locked_until) {
+        state.consecutive_failures = 0;
+        state.locked_until = 0;
+        state.window_start = now;
+    }
+    if (state.consecutive_failures == 0 || (now - state.window_start) >= kFailedLoginWindowSeconds) {
+        state.window_start = now;
+        state.consecutive_failures = 1;
+        state.locked_until = 0;
+    } else {
+        ++state.consecutive_failures;
+    }
+    if (state.consecutive_failures >= kMaxFailedLoginAttempts) {
+        state.locked_until = now + kLoginLockoutSeconds;
+    }
+}
+
+void AuthService::clear_failed_logins(const std::string& canonical_user) {
+    std::lock_guard<std::mutex> lock(login_attempts_mutex_);
+    login_attempts_.erase(canonical_user);
 }
 
 }  // namespace noteshare::auth

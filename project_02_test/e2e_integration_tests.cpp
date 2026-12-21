@@ -686,6 +686,69 @@ TEST_CASE(e2e_purge_expired_shares_removes_only_inactive_links_of_owner) {
     srv_res.value()->stop();
 }
 
+TEST_CASE(e2e_share_audit_log_records_granted_and_denied_attempts_for_owner_only) {
+    TempDirGuard tmp("audit_logs");
+    auto clock = std::make_shared<ManualClock>(1765011000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("charlie", "CharliePass_2026!").is_ok());
+
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+    auto charlie = cli.login_account("charlie", "CharliePass_2026!").value();
+
+    const std::vector<std::uint8_t> pt = {'a', 'u', 'd', 'i', 't', '_', 'm', 'e'};
+    auto note = cli.upload_note_bytes(alice, "AlicePass_2026!", "audit.txt", pt).value();
+    auto share = cli.share_note(alice, "AlicePass_2026!", note.note_id, "bob", 600, 1).value();
+
+    // Initially no logs
+    auto empty_logs = cli.api().list_share_logs(alice.access_token, share.summary.share_id);
+    REQUIRE_TRUE(empty_logs.is_ok());
+    REQUIRE_EQ(empty_logs.value().size(), std::size_t{0});
+
+    // 1. Unauthorized user Charlie tries to open -> denied_forbidden
+    clock->advance(5);
+    auto charlie_open = cli.open_shared_note_bytes(charlie, "CharliePass_2026!", share.share_url);
+    REQUIRE_FALSE(charlie_open.is_ok());
+    REQUIRE_EQ(charlie_open.error().code, common::ErrorCode::Forbidden);
+
+    // 2. Designated recipient Bob opens once -> granted
+    clock->advance(5);
+    auto bob_open1 = cli.open_shared_note_bytes(bob, "BobPass_2026!", share.share_url);
+    REQUIRE_TRUE(bob_open1.is_ok());
+    REQUIRE_EQ(bob_open1.value().plaintext, pt);
+
+    // 3. Bob tries to open a second time -> denied_exhausted
+    clock->advance(5);
+    auto bob_open2 = cli.open_shared_note_bytes(bob, "BobPass_2026!", share.share_url);
+    REQUIRE_FALSE(bob_open2.is_ok());
+    REQUIRE_EQ(bob_open2.error().code, common::ErrorCode::LinkExpired);
+
+    // Non-owner Bob cannot view the share's audit logs
+    auto bob_logs = cli.api().list_share_logs(bob.access_token, share.summary.share_id);
+    REQUIRE_FALSE(bob_logs.is_ok());
+    REQUIRE_EQ(bob_logs.error().code, common::ErrorCode::Forbidden);
+
+    // Owner Alice inspects all 3 audit log entries in reverse chronological order
+    auto alice_logs = cli.api().list_share_logs(alice.access_token, share.summary.share_id);
+    REQUIRE_TRUE(alice_logs.is_ok());
+    REQUIRE_EQ(alice_logs.value().size(), std::size_t{3});
+
+    REQUIRE_EQ(alice_logs.value()[0].accessor_username, std::string("bob"));
+    REQUIRE_EQ(alice_logs.value()[0].outcome, std::string("denied_exhausted"));
+    REQUIRE_EQ(alice_logs.value()[1].accessor_username, std::string("bob"));
+    REQUIRE_EQ(alice_logs.value()[1].outcome, std::string("granted"));
+    REQUIRE_EQ(alice_logs.value()[2].accessor_username, std::string("charlie"));
+    REQUIRE_EQ(alice_logs.value()[2].outcome, std::string("denied_forbidden"));
+
+    srv_res.value()->stop();
+}
+
 int main() {
     return noteshare::testing::run_all_tests("e2e_integration_tests");
 }

@@ -142,6 +142,38 @@ void register_share_routes(
             send_json_success(res, 200, {{"shares", arr}});
         });
 
+    // GET /api/v1/shares/<share_id>/logs
+    http.Get(
+        R"(/api/v1/shares/([A-Za-z0-9_-]+)/logs)",
+        [share_service, access_control](const httplib::Request& req, httplib::Response& res) {
+            auto principal_res = access_control->require_authenticated(get_auth_header(req));
+            if (!principal_res) {
+                send_json_error(
+                    res, principal_res.error().code, principal_res.error().message);
+                return;
+            }
+
+            const std::string share_id = req.matches[1].str();
+            auto logs_res = share_service->list_share_logs(principal_res.value(), share_id);
+            if (!logs_res) {
+                send_json_error(res, logs_res.error().code, logs_res.error().message);
+                return;
+            }
+
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& entry : logs_res.value()) {
+                arr.push_back({
+                    {"log_id", entry.log_id},
+                    {"share_id", entry.share_id},
+                    {"accessor_user_id", entry.accessor_user_id},
+                    {"accessor_username", entry.accessor_username},
+                    {"outcome", entry.outcome},
+                    {"accessed_at", entry.accessed_at}
+                });
+            }
+            send_json_success(res, 200, {{"share_id", share_id}, {"logs", arr}});
+        });
+
     // GET /api/v1/shares/<share_id>
     http.Get(
         R"(/api/v1/shares/([A-Za-z0-9_-]+))",

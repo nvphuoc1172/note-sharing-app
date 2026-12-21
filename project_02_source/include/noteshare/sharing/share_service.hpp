@@ -41,6 +41,10 @@ public:
     common::Result<std::int64_t> purge_expired_shares(
         const auth::AuthenticatedPrincipal& actor);
 
+    common::Result<std::vector<ShareAccessLogEntry>> list_share_logs(
+        const auth::AuthenticatedPrincipal& actor,
+        const std::string& share_id);
+
 private:
     std::string compute_status(
         const ShareLinkMetadata& link,

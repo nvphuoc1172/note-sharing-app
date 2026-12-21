@@ -349,4 +349,105 @@ common::Result<std::int64_t> ShareRepository::purge_inactive_by_owner(
     });
 }
 
+common::Result<void> ShareRepository::record_access_log(
+    const std::string& share_id,
+    std::int64_t accessor_user_id,
+    const std::string& accessor_username,
+    const std::string& outcome,
+    std::int64_t accessed_at) {
+    if (!db_) {
+        return common::Result<void>::fail(
+            common::ErrorCode::StorageError, "Database is not initialized");
+    }
+
+    return db_->with_connection([&](sqlite3* conn) -> common::Result<void> {
+        if (conn == nullptr) {
+            return common::Result<void>::fail(
+                common::ErrorCode::StorageError, "Database connection is closed");
+        }
+
+        static constexpr const char* kSql =
+            "INSERT INTO share_access_logs ("
+            "  share_id, accessor_user_id, accessor_username, outcome, accessed_at"
+            ") VALUES (?1, ?2, ?3, ?4, ?5);";
+
+        StmtGuard guard;
+        if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+            return common::Result<void>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+
+        sqlite3_bind_text(
+            guard.stmt, 1, share_id.c_str(), static_cast<int>(share_id.size()), SQLITE_STATIC);
+        sqlite3_bind_int64(guard.stmt, 2, accessor_user_id);
+        sqlite3_bind_text(
+            guard.stmt,
+            3,
+            accessor_username.c_str(),
+            static_cast<int>(accessor_username.size()),
+            SQLITE_STATIC);
+        sqlite3_bind_text(
+            guard.stmt, 4, outcome.c_str(), static_cast<int>(outcome.size()), SQLITE_STATIC);
+        sqlite3_bind_int64(guard.stmt, 5, accessed_at);
+
+        if (sqlite3_step(guard.stmt) != SQLITE_DONE) {
+            return common::Result<void>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+        return common::Result<void>::ok();
+    });
+}
+
+common::Result<std::vector<ShareAccessLogEntry>> ShareRepository::list_access_logs(
+    const std::string& share_id) {
+    if (!db_) {
+        return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+            common::ErrorCode::StorageError, "Database is not initialized");
+    }
+
+    return db_->with_connection(
+        [&](sqlite3* conn) -> common::Result<std::vector<ShareAccessLogEntry>> {
+            if (conn == nullptr) {
+                return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+                    common::ErrorCode::StorageError, "Database connection is closed");
+            }
+
+            static constexpr const char* kSql =
+                "SELECT log_id, share_id, accessor_user_id, accessor_username, outcome, accessed_at "
+                "FROM share_access_logs "
+                "WHERE share_id = ?1 "
+                "ORDER BY accessed_at DESC, log_id DESC;";
+
+            StmtGuard guard;
+            if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+                return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+                    common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+            }
+
+            sqlite3_bind_text(
+                guard.stmt, 1, share_id.c_str(), static_cast<int>(share_id.size()), SQLITE_STATIC);
+
+            std::vector<ShareAccessLogEntry> logs;
+            while (true) {
+                const int rc = sqlite3_step(guard.stmt);
+                if (rc == SQLITE_ROW) {
+                    ShareAccessLogEntry entry;
+                    entry.log_id = sqlite3_column_int64(guard.stmt, 0);
+                    entry.share_id = read_text(guard.stmt, 1);
+                    entry.accessor_user_id = sqlite3_column_int64(guard.stmt, 2);
+                    entry.accessor_username = read_text(guard.stmt, 3);
+                    entry.outcome = read_text(guard.stmt, 4);
+                    entry.accessed_at = sqlite3_column_int64(guard.stmt, 5);
+                    logs.push_back(std::move(entry));
+                } else if (rc == SQLITE_DONE) {
+                    break;
+                } else {
+                    return common::Result<std::vector<ShareAccessLogEntry>>::fail(
+                        common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+                }
+            }
+            return common::Result<std::vector<ShareAccessLogEntry>>::ok(std::move(logs));
+        });
+}
+
 }  // namespace noteshare::sharing

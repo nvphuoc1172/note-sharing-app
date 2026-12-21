@@ -49,6 +49,16 @@ public:
         std::int64_t owner_user_id,
         std::int64_t now_utc);
 
+    common::Result<void> record_access_log(
+        const std::string& share_id,
+        std::int64_t accessor_user_id,
+        const std::string& accessor_username,
+        const std::string& outcome,
+        std::int64_t accessed_at);
+
+    common::Result<std::vector<ShareAccessLogEntry>> list_access_logs(
+        const std::string& share_id);
+
 private:
     std::shared_ptr<storage::Database> db_;
 };

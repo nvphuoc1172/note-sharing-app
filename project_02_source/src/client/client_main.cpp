@@ -49,6 +49,7 @@ void print_usage(const char* prog) {
         << "  share    --note <id> --to <user> --ttl <sec> [--max-uses <n>]\n"
         << "           [--expect-fingerprint <fp>] [--password <p>]\n"
         << "  shares                                               List your share links\n"
+        << "  share-logs --share <share_id>                        Inspect access audit log for a share link\n"
         << "  unshare  --share <share_id>                          Revoke an active share link\n"
         << "  purge-shares                                         Remove expired/revoked/exhausted links\n"
         << "  open     --url <share_url_or_id> --out <path> [--password <p>]\n\n"
@@ -559,6 +560,36 @@ int main(int argc, char* argv[]) {
         }
         std::cout << "[OK] Purged " << res.value()
                   << " expired/revoked/exhausted share link(s).\n";
+        return 0;
+    }
+
+    if (cmd == "share-logs") {
+        auto saved = require_session(*session_store, profile_name);
+        if (!saved) {
+            return 1;
+        }
+        std::string share_id = opts.count("--share") ? opts["--share"]
+                                                     : (!positional.empty() ? positional[0] : "");
+        if (share_id.empty()) {
+            std::cerr << "Usage: " << argv[0] << " share-logs --share <share_id>\n";
+            return 1;
+        }
+        noteshare::client::ApiClient session_api(saved->server_url);
+        auto res = session_api.list_share_logs(saved->access_token, share_id);
+        if (!res) {
+            print_error(res.error());
+            return 1;
+        }
+        if (res.value().empty()) {
+            std::cout << "(no access logs)\n";
+            return 0;
+        }
+        for (const auto& entry : res.value()) {
+            std::cout << "log_id=" << entry.log_id
+                      << "\tuser=" << entry.accessor_username
+                      << "\toutcome=" << entry.outcome
+                      << "\taccessed_at=" << entry.accessed_at << "\n";
+        }
         return 0;
     }
 

@@ -3,9 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "noteshare/auth/jwt_manager.hpp"
@@ -56,6 +58,9 @@ public:
     static constexpr std::size_t kMaxUsernameLength = 32;
     static constexpr std::size_t kMinPasswordLength = 8;
     static constexpr std::size_t kMaxPasswordLength = 128;
+    static constexpr int kMaxFailedLoginAttempts = 5;
+    static constexpr std::int64_t kFailedLoginWindowSeconds = 300;
+    static constexpr std::int64_t kLoginLockoutSeconds = 60;
 
     AuthService(
         std::shared_ptr<UserRepository> repository,
@@ -86,10 +91,24 @@ public:
     common::Result<void> logout(std::string_view raw_jwt_token);
 
 private:
+    struct LoginAttemptState {
+        int consecutive_failures = 0;
+        std::int64_t window_start = 0;
+        std::int64_t locked_until = 0;
+    };
+
+    std::optional<std::int64_t> check_login_lockout(
+        const std::string& canonical_user,
+        std::int64_t now) const;
+    void record_failed_login(const std::string& canonical_user, std::int64_t now);
+    void clear_failed_logins(const std::string& canonical_user);
+
     std::shared_ptr<UserRepository> repository_;
     PasswordHasher password_hasher_;
     JwtManager jwt_manager_;
     std::shared_ptr<common::IClock> clock_;
+    mutable std::mutex login_attempts_mutex_;
+    std::unordered_map<std::string, LoginAttemptState> login_attempts_;
 };
 
 }  // namespace noteshare::auth

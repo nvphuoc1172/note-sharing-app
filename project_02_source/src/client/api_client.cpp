@@ -535,4 +535,35 @@ common::Result<std::int64_t> ApiClient::purge_expired_shares(
     return common::Result<std::int64_t>::ok(parsed.value().value("purged_count", std::int64_t{0}));
 }
 
+common::Result<std::vector<sharing::ShareAccessLogEntry>> ApiClient::list_share_logs(
+    std::string_view access_token,
+    std::string_view share_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kSharesEndpointPrefix) + "/" +
+        std::string(share_id) + "/logs";
+    auto res = cli.Get(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<std::vector<sharing::ShareAccessLogEntry>>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    std::vector<sharing::ShareAccessLogEntry> logs;
+    if (parsed.value().contains("logs") && parsed.value()["logs"].is_array()) {
+        for (const auto& j : parsed.value()["logs"]) {
+            sharing::ShareAccessLogEntry entry;
+            entry.log_id = j.value("log_id", std::int64_t{0});
+            entry.share_id = j.value("share_id", std::string{});
+            entry.accessor_user_id = j.value("accessor_user_id", std::int64_t{0});
+            entry.accessor_username = j.value("accessor_username", std::string{});
+            entry.outcome = j.value("outcome", std::string{});
+            entry.accessed_at = j.value("accessed_at", std::int64_t{0});
+            logs.push_back(std::move(entry));
+        }
+    }
+    return common::Result<std::vector<sharing::ShareAccessLogEntry>>::ok(std::move(logs));
+}
+
 }  // namespace noteshare::client

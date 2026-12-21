@@ -167,6 +167,20 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
             ON share_links(owner_user_id);
         CREATE INDEX IF NOT EXISTS idx_share_links_recipient_user_id
             ON share_links(recipient_user_id);
+
+        CREATE TABLE IF NOT EXISTS share_access_logs (
+            log_id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            share_id           TEXT    NOT NULL,
+            accessor_user_id   INTEGER NOT NULL,
+            accessor_username  TEXT    NOT NULL,
+            outcome            TEXT    NOT NULL,
+            accessed_at        INTEGER NOT NULL,
+            FOREIGN KEY (share_id) REFERENCES share_links(share_id) ON DELETE CASCADE,
+            FOREIGN KEY (accessor_user_id) REFERENCES users(user_id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_share_access_logs_share_id
+            ON share_access_logs(share_id, accessed_at DESC, log_id DESC);
     )SQL";
 
     auto create_res = exec_sql(kBootstrapSchemaSql);
