@@ -54,6 +54,7 @@ project_02_source/
    - **Pepper phía Server**: Bí mật đọc từ biến môi trường `NOTESHARE_PASSWORD_PEPPER`, kết hợp với mật khẩu qua `HMAC-SHA256(pepper, password)` trước khi đưa vào hàm dẫn xuất khóa, sau đó xóa sạch bộ đệm tạm bằng `OPENSSL_cleanse`.
    - **Hàm dẫn xuất khóa**: `PBKDF2-HMAC-SHA256` (`PKCS5_PBKDF2_HMAC`) với mặc định `210,000` vòng lặp, đầu ra 32 byte (256 bit).
    - **Chống rò rỉ thời gian (Timing side-channel)**: So sánh bản băm bằng `CRYPTO_memcmp`; khi đăng nhập vào tài khoản không tồn tại, server vẫn chạy một lượt `PBKDF2` giả lập (`perform_dummy_verify`) và trả cùng thông báo lỗi chung.
+   - **Giới hạn đăng nhập sai (Login Rate Limiting)**: `AuthService` theo dõi số lần đăng nhập sai theo `canonical_username` trong bộ nhớ (bảo vệ bằng `std::mutex`): đạt **5 lần sai liên tiếp** trong cửa sổ **300 giây** sẽ tạm khóa **60 giây** (`403 FORBIDDEN`), tự đặt lại khi hết khóa hoặc đăng nhập thành công.
 2. **Quản lý phiên bằng JWT (`JwtManager`)**:
    - Thuật toán ký: `HS256` (`HMAC-SHA256`), yêu cầu khóa ký `NOTESHARE_JWT_SECRET` tối thiểu 32 byte.
    - Kiểm tra chữ ký bằng `CRYPTO_memcmp` **trước khi** giải mã JSON payload; chỉ chấp nhận `alg == "HS256"` và `typ == "JWT"` (chặn tấn công hạ cấp `alg: "none"`).
@@ -121,6 +122,7 @@ project_02_source/
 | `DELETE /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | `{"note_id": "...", "deleted": true}` (`200`, chỉ chủ sở hữu; xóa `.bin` và cascade `share_links`) |
 | `POST /api/v1/shares` | `Authorization: Bearer <jwt>` | `{"note_id", "recipient_username", "eph_public_key", "share_salt", "wrapped_note_key", "expires_at", ["max_uses"]}` | `{"share_id", "share_path", "note_id", "recipient_username", "expires_at", "max_uses", "access_count", "status": "active", ...}` (`201`) |
 | `GET /api/v1/shares` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`; gồm `max_uses`, `access_count` và `status`: `active`/`expired`/`exhausted`/`revoked`) |
+| `GET /api/v1/shares/{share_id}/logs` | `Authorization: Bearer <jwt>` | Không | `{"share_id": "...", "logs": [...]}` (`200`, chỉ chủ sở hữu; lịch sử `granted`/`denied_*` mới nhất trước; `403` nếu khác chủ sở hữu) |
 | `GET /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | Metadata chia sẻ + `eph_public_key`, `share_salt`, `wrapped_note_key`, `encrypted_blob`, `max_uses`, `access_count` (`200`, chỉ đúng người nhận; `403` sai người nhận; `410` hết hạn/thu hồi/hết lượt) |
 | `DELETE /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | `{"share_id": "...", "revoked": true, "revoked_at": ...}` (`200`, chỉ chủ sở hữu) |
 | `POST /api/v1/shares/purge` | `Authorization: Bearer <jwt>` | `{}` | `{"purged_count": N}` (`200`, xóa các link đã hết hạn/thu hồi/hết lượt của chính chủ sở hữu) |

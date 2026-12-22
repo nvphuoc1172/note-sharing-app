@@ -74,10 +74,10 @@ Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực 
 
 - `build/note_server.exe` (hoặc `build/note_server` trên Linux): Máy chủ HTTP lưu trữ dữ liệu (`SQLite3` + `blobs/`) và xác thực.
 - `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng (AUTH, AES-256-GCM, Notes CRUD, X25519 DH sharing).
-- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực và kiểm soát quyền (14 test cases).
+- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực, giới hạn đăng nhập sai và kiểm soát quyền (15 test cases).
 - `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
 - `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client, X25519 DH và SHA-256 fingerprint khóa công khai (12 test cases).
-- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link và khởi động lại server (12 test cases).
+- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link, nhật ký truy cập link (`share-logs`) và khởi động lại server (13 test cases).
 
 ---
 
@@ -129,7 +129,8 @@ $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 .\build\note_cli.exe --profile alice shares
 .\build\note_cli.exe --profile bob open --url http://127.0.0.1:8080/api/v1/shares/<share_id> --out bob_note.txt --password MatKhauKhac_2026!
 
-# Thu hồi link chia sẻ, dọn link hết hạn/hết lượt/đã thu hồi, xóa ghi chú và đăng xuất
+# Xem nhật ký truy cập link chia sẻ (chỉ chủ sở hữu), thu hồi, dọn link, xóa ghi chú và đăng xuất
+.\build\note_cli.exe --profile alice share-logs --share <share_id>
 .\build\note_cli.exe --profile alice unshare --share <share_id>
 .\build\note_cli.exe --profile alice purge-shares
 .\build\note_cli.exe --profile alice delete --note <note_id>

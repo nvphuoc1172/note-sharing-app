@@ -1,6 +1,6 @@
 # Lab 02 — Ứng dụng chia sẻ ghi chú bảo mật
 
-**Hiện trạng 20/12/2026:** Toàn bộ luồng chức năng cốt lõi (AUTH, `AES-256-GCM`/`NSEC` v1, Notes CRUD, `X25519` DH, URL tạm thời giới hạn thời hạn & số lượt, xác minh fingerprint khóa công khai, dọn link hết hạn và ẩn mật khẩu CLI) đã được cài đặt. Bộ kiểm thử hiện có **44 ca**; lần chạy gần nhất đạt **44/44 PASS (4/4 CTest suites)**. Xem [hiện trạng & bảng đối chiếu](docs/STATUS.md), [kế hoạch 12 ngày](docs/KE_HOACH_12_NGAY.md), [bộ sơ đồ thiết kế](docs/DIAGRAMS.md) và [hướng dẫn build/test](docs/README.md).
+**Hiện trạng 22/12/2026:** Toàn bộ luồng chức năng cốt lõi (AUTH kèm giới hạn đăng nhập sai, `AES-256-GCM`/`NSEC` v1, Notes CRUD, `X25519` DH, URL tạm thời giới hạn thời hạn & số lượt, xác minh fingerprint khóa công khai, nhật ký truy cập link `share-logs`, dọn link hết hạn và ẩn mật khẩu CLI) đã được cài đặt và xác minh **46/46 PASS (4/4 CTest suites, 5.13s)** trên Windows x64 MSYS2 UCRT64 (`GCC 16.2.0`, `CMake 4.5.2`, `Ninja 1.13.2`, `OpenSSL 4.1.1`). Xem [hiện trạng & bảng đối chiếu](docs/STATUS.md), [kế hoạch 12 ngày](docs/KE_HOACH_12_NGAY.md), [bộ sơ đồ thiết kế](docs/DIAGRAMS.md) và [hướng dẫn build/test](docs/README.md).
 
 Tài liệu tổng hợp yêu cầu từ [Lab02.pdf](docs/Lab02.pdf), môn Nhập môn mã hóa mật mã, Bộ môn Công nghệ Tri thức. Đây là yêu cầu của bài tập, đối chiếu trạng thái triển khai tại [docs/STATUS.md](docs/STATUS.md).
 

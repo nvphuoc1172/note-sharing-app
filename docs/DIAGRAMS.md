@@ -9,7 +9,7 @@ Tài liệu này tổng hợp các sơ đồ thiết kế kiến trúc, phân c�
 ```mermaid
 flowchart LR
     subgraph Client["Phía Client (note_cli — Vùng tin cậy cục bộ)"]
-        CLI["CLI Commands\n(register, login, upload, download,\nfingerprint, share, open, purge-shares)"]
+        CLI["CLI Commands\n(register, login, upload, download,\nfingerprint, share, share-logs, open, purge-shares)"]
         KDF["KeyManager\nPBKDF2-HMAC-SHA256 (210k)\n+ HKDF-SHA256 Split\n+ SHA-256 Fingerprint"]
         AES["AesGcmNoteCryptoEngine\nAES-256-GCM + NSEC v1\n(AAD = NSECv1:note_id)"]
         DH["DhSessionEngine\nEphemeral X25519 + HKDF-SHA256\n+ OPENSSL_cleanse"]
@@ -26,10 +26,10 @@ flowchart LR
     subgraph Server["Phía Server (note_server — Không nhận plaintext/key rõ)"]
         HTTP["AppServer & Routes\n(/api/v1/auth, /users, /notes, /shares)"]
         AC["AccessControl\nJWT HS256 + Revocation\n+ Ownership Check"]
-        AUTH["AuthService & PasswordHasher\nHMAC-SHA256(pepper) + PBKDF2"]
+        AUTH["AuthService & PasswordHasher\nHMAC-SHA256(pepper) + PBKDF2\n+ Login Rate Limiting"]
         NOTES["NoteService & NoteRepository"]
-        SHARES["ShareService & ShareRepository\n(Recipient, TTL, max_uses, Purge)"]
-        DB[("SQLite3 (WAL + FK Cascade)\nusers, revoked_tokens,\nnotes, share_links")]
+        SHARES["ShareService & ShareRepository\n(Recipient, TTL, max_uses, Purge, Audit Logs)"]
+        DB[("SQLite3 (WAL + FK Cascade)\nusers, revoked_tokens, notes,\nshare_links, share_access_logs")]
         BLOBS[("Thư mục blobs/\n<note_id>.bin (NSEC v1)")]
 
         HTTP --> AC
@@ -85,6 +85,8 @@ erDiagram
     users ||--o{ share_links : "creates (owner_user_id)"
     users ||--o{ share_links : "receives (recipient_user_id)"
     notes ||--o{ share_links : "shared via (ON DELETE CASCADE)"
+    share_links ||--o{ share_access_logs : "audited by (ON DELETE CASCADE)"
+    users ||--o{ share_access_logs : "accesses (accessor_user_id)"
 
     users {
         INTEGER user_id PK
@@ -130,6 +132,15 @@ erDiagram
         INTEGER max_uses "nullable positive limit"
         INTEGER access_count "atomic counter, default 0"
         INTEGER created_at "UTC Unix seconds"
+    }
+
+    share_access_logs {
+        INTEGER log_id PK "AUTOINCREMENT"
+        TEXT share_id FK
+        INTEGER accessor_user_id FK
+        TEXT accessor_username
+        TEXT outcome "granted / denied_*"
+        INTEGER accessed_at "UTC Unix seconds"
     }
 ```
 

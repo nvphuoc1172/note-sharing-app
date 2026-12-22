@@ -4,10 +4,10 @@ Giai đoạn nhóm thống nhất: **18–29/12/2026**. Phước là lead; nhóm
 
 Các nhóm yêu cầu đã được đối chiếu trực tiếp với đề gốc [Lab02.pdf](Lab02.pdf) (xem bảng đối chiếu 1–1 tại [STATUS.md](STATUS.md)). Cập nhật ngày **20/12/2026**: Phước nhận thêm **Nhóm 1** (cải tiến code/test bảo mật chia sẻ & CLI) và **Nhóm 3** (bộ sơ đồ báo cáo, đồng bộ tài liệu và điều phối nghiệm thu).
 
-## Hiện trạng và cách ghi nhận (Cập nhật 20/12/2026)
+## Hiện trạng và cách ghi nhận (Cập nhật 22/12/2026)
 
-- Nhánh `main` tại `1600a91` đã có commit `706d8de` và `5ed7056` của Nhật (`chauvsnhat` — toàn bộ mã lõi và 38 test ban đầu) cùng commit `1600a91` của Hà (`ngthkhanhha` — bản nháp báo cáo tạm `project_02_report/BAO_CAO_LAB02_TAM.md`). Đóng góp của từng người được ghi trung thực theo commit/bằng chứng thực tế.
-- Phiên 20/12 trên máy Phước (Windows x64 MSYS2 UCRT64: `GCC 16.2.0`, `CMake 4.5.2`, `Ninja 1.13.2`, `OpenSSL 4.1.1`) đã build Release 0 cảnh báo, chạy **demo CLI thực tế 3 user**, triển khai bổ sung các tính năng Nhóm 1 (xác minh SHA-256 fingerprint khóa `X25519`, giới hạn số lượt `--max-uses`, dọn link `purge-shares`, ẩn mật khẩu nhập tương tác CLI), nâng bộ kiểm thử lên **43/43 PASS (4/4 CTest suites)**, tạo bộ 6 sơ đồ tại [DIAGRAMS.md](DIAGRAMS.md) và đồng bộ [STATUS.md](STATUS.md), [README.md](../README.md), [ARCHITECTURE_AND_API.md](ARCHITECTURE_AND_API.md).
+- Nhánh `main` tại `f8ed6fa` đã gom đầy đủ commit của cả 4 thành viên: Nhật (`706d8de`, `5ed7056` — mã lõi AUTH/Crypto/Notes/Sharing và 38 test ban đầu), Hà (`1600a91`, `f15518d` — bản nháp báo cáo [BAO_CAO_HA.md](BAO_CAO_HA.md), bí danh CLI `health` và test tranh chấp đồng thời `max_uses`), Phước (`72134eb` — xác minh SHA-256 fingerprint khóa `X25519`, `--max-uses`, `purge-shares`, ẩn mật khẩu CLI, bộ 6 sơ đồ [DIAGRAMS.md](DIAGRAMS.md) và đồng bộ tài liệu), và Phong (`f8ed6fa` — login rate limiting và nhật ký truy cập link `share_access_logs` / `share-logs`).
+- Phiên kiểm tra ngày **22/12/2026** trên máy Phước (Windows x64 MSYS2 UCRT64: `GCC 16.2.0`, `CMake 4.5.2`, `Ninja 1.13.2`, `OpenSSL 4.1.1`) đã build Release **0 cảnh báo** (`-Wall -Wextra -Wpedantic`) và xác minh toàn bộ **46/46 PASS (4/4 CTest suites, 5.13s)**.
 - Mỗi hạng mục chỉ được đánh dấu hoàn thành sau khi có commit, môi trường, lệnh/test, kết quả thực tế và người kiểm tra chéo; ghi rõ lỗi hoặc giới hạn còn lại.
 
 ## 1. Xác thực người dùng và quản lý phiên
@@ -18,7 +18,7 @@ Các nhóm yêu cầu đã được đối chiếu trực tiếp với đề g�
 
 **Đã có:**
 
-Nhật đã đưa vào source AUTH, password hashing, JWT, logout/thu hồi và các test AUTH trong `706d8de`; `5ed7056` mở rộng AUTH phục vụ gói khóa. Bằng chứng: [auth](../project_02_source/src/auth/), [auth_routes.cpp](../project_02_source/src/server/auth_routes.cpp), [test AUTH](../project_02_test/README.md).
+Nhật đã đưa vào source AUTH, password hashing, JWT, logout/thu hồi và các test AUTH trong `706d8de`; `5ed7056` mở rộng AUTH phục vụ gói khóa; Phong bổ sung login rate limiting (5 lần sai/300s → khóa 60s) và unit test trong `f8ed6fa`. Bằng chứng: [auth](../project_02_source/src/auth/), [auth_routes.cpp](../project_02_source/src/server/auth_routes.cpp), [test AUTH](../project_02_test/README.md).
 
 **Phụ trách đề xuất:**
 
@@ -116,7 +116,7 @@ Tạo URL duy nhất có thời hạn; server kiểm tra tính hợp lệ và t�
 
 **Đã có:**
 
-Nhật thêm route/service/repository chia sẻ, thời hạn và thu hồi trong `5ed7056`. Phiên 20/12 của Phước đã bổ sung giới hạn số lượt truy cập (`--max-uses`, đếm nguyên tử `access_count` trong SQLite, trả `410` khi hết lượt), API/CLI dọn link hết hạn/thu hồi/hết lượt (`POST /api/v1/shares/purge`, `purge-shares`), ẩn mật khẩu nhập tương tác CLI và 2 E2E test mới; đã xác minh thực tế trên CLI (`TTL=2s`, `--max-uses 1`, restart server, `purge-shares`). Bằng chứng: [share_service.cpp](../project_02_source/src/sharing/share_service.cpp), [share_repository.cpp](../project_02_source/src/sharing/share_repository.cpp), [share_routes.cpp](../project_02_source/src/server/share_routes.cpp).
+Nhật thêm route/service/repository chia sẻ, thời hạn và thu hồi trong `5ed7056`. Phước bổ sung giới hạn số lượt (`--max-uses`, đếm nguyên tử `access_count`), `POST /api/v1/shares/purge`, `purge-shares` và ẩn mật khẩu CLI trong `72134eb`; Hà bổ sung test tranh chấp đồng thời `max_uses` trong `f15518d`; Phong bổ sung bảng `share_access_logs`, endpoint `GET /api/v1/shares/<share_id>/logs`, lệnh CLI `share-logs` và E2E test trong `f8ed6fa`. Bằng chứng: [share_service.cpp](../project_02_source/src/sharing/share_service.cpp), [share_repository.cpp](../project_02_source/src/sharing/share_repository.cpp), [share_routes.cpp](../project_02_source/src/server/share_routes.cpp).
 
 **Phụ trách:**
 
@@ -140,7 +140,7 @@ Kiểm tra xác thực, mã hóa/giải mã và bảo vệ khóa, giới hạn t
 
 **Đã có:**
 
-4 bộ test trong [project_02_test](../project_02_test/); kết quả 38/38 là báo cáo từ commit của Nhật, chưa được xác nhận lại trong phiên này.
+4 bộ test trong [project_02_test](../project_02_test/); đã chạy xác minh **46/46 PASS (4/4 CTest suites, 5.13s)** tại `f8ed6fa` ngày 22/12/2026 trên MSYS2 UCRT64 (`GCC 16.2.0`, `CMake 4.5.2`, `Ninja 1.13.2`, `OpenSSL 4.1.1`).
 
 **Phụ trách đề xuất:**
 
@@ -177,7 +177,7 @@ Phước (leader) hoàn thiện DOCX → PDF, cung cấp nội dung tổng thể
 
 - [x] Tạo bộ sơ đồ kiến trúc, khóa, DB và luồng hoạt động tại [DIAGRAMS.md](DIAGRAMS.md) và lập bảng đối chiếu 1–1 với [Lab02.pdf](Lab02.pdf) tại [STATUS.md](STATUS.md).
 - [ ] Phước (leader) chuyển nội dung đã rà soát + xuất hình sơ đồ vào [23120037-23120068-23120074-23120154.docx](../project_02_report/23120037-23120068-23120074-23120154.docx), thống nhất bảng phiên bản công cụ và chốt Mục 10 (Bảng đánh giá thành viên). Hà duy trì báo cáo Markdown [BAO_CAO_HA.md](BAO_CAO_HA.md) với các kết quả thuộc phần mình. Không chèn code/ảnh code vào DOCX.
-- [ ] Xuất PDF trong `project_02_report/`, kiểm tra bố cục, mục lục, số trang; xóa/di chuyển tệp nháp `BAO_CAO_LAB02_TAM.md` trước khi đóng gói.
+- [ ] Xuất PDF trong `project_02_report/`, kiểm tra bố cục, mục lục, số trang (`BAO_CAO_LAB02_TAM.md` đã được Hà chuyển sang `docs/BAO_CAO_HA.md` trong `f15518d`).
 - [ ] Tạo ZIP `23120037-23120068-23120074-23120154.zip` có `project_02_source/`, `project_02_report/`, `project_02_test/`; giải nén sạch, build và demo lại; kiểm tra dữ liệu nhạy cảm.
 - [ ] Ngày 28–29/12 dự phòng kiểm tra bài nộp; xác nhận hạn chính thức, người nộp, đúng file và trạng thái nộp với nhóm.
 
