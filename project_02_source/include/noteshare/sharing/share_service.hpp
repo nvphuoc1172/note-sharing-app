@@ -30,6 +30,9 @@ public:
     common::Result<std::vector<ShareSummary>> list_shares(
         const auth::AuthenticatedPrincipal& actor);
 
+    common::Result<std::vector<ShareSummary>> list_received_shares(
+        const auth::AuthenticatedPrincipal& actor);
+
     common::Result<ShareAccessPayload> open_share(
         const auth::AuthenticatedPrincipal& actor,
         const std::string& share_id);

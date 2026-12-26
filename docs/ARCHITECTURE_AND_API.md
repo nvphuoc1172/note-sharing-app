@@ -116,13 +116,18 @@ project_02_source/
 | `GET /api/v1/auth/me` | `Authorization: Bearer <jwt>` | Không | `{"user_id": 1, "username": "...", "issued_at": ..., "expires_at": ...}` (`200`) |
 | `GET /api/v1/users/{id}/account` | `Authorization: Bearer <jwt>` | Không | `{"user_id": 1, "username": "...", "expires_at": ...}` (`200` nếu đúng chủ sở hữu, `403` nếu khác user) |
 | `GET /api/v1/users/{username}/public-key` | `Authorization: Bearer <jwt>` | Không | `{"user_id": 2, "username": "bob", "dh_public_key": "<b64url>"}` (`200`) |
-| `POST /api/v1/notes` | `Authorization: Bearer <jwt>` | `{"note_id", "original_filename", "file_size", "owner_wrapped_key", "encrypted_blob"}` | `{"note_id", "owner_user_id", "original_filename", "file_size", "created_at", "updated_at"}` (`201`) |
-| `GET /api/v1/notes` | `Authorization: Bearer <jwt>` | Không | `{"notes": [...]}` (`200`) |
-| `GET /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | Metadata ghi chú + `owner_wrapped_key` + `encrypted_blob` (`200`, chỉ chủ sở hữu) |
+| `POST /api/v1/notes` | `Authorization: Bearer <jwt>` | `{"note_id", "original_filename", "file_size", "owner_wrapped_key", "encrypted_blob", ["expires_at"]}` | `{"note_id", "owner_user_id", "original_filename", "file_size", "created_at", "updated_at", ["expires_at"]}` (`201`) |
+| `POST /api/v1/notes/binary` | `Authorization: Bearer <jwt>` + `X-Note-*` headers (`Content-Type: application/octet-stream`) | Raw `NSEC` v1 binary blob (`33 + file_size` bytes, không qua Base64) | `{"note_id", "owner_user_id", "original_filename", "file_size", "created_at", "updated_at", ["expires_at"]}` (`201`) |
+| `GET /api/v1/notes` | `Authorization: Bearer <jwt>` | Không | `{"notes": [...]}` (`200`; tự động dọn ghi chú quá hạn `expires_at`) |
+| `GET /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | Metadata ghi chú + `owner_wrapped_key` + `encrypted_blob` Base64URL (`200`, chỉ chủ sở hữu) |
+| `GET /api/v1/notes/{note_id}/key` | `Authorization: Bearer <jwt>` | Không | Metadata ghi chú + `owner_wrapped_key` không kèm blob (`200`, chỉ chủ sở hữu; giảm `-99.98%` băng thông khi tạo link share) |
+| `GET /api/v1/notes/{note_id}/binary` | `Authorization: Bearer <jwt>` | Không | Raw `NSEC` v1 binary stream + metadata trong `X-Note-*` headers (`200`, chỉ chủ sở hữu) |
 | `DELETE /api/v1/notes/{note_id}` | `Authorization: Bearer <jwt>` | Không | `{"note_id": "...", "deleted": true}` (`200`, chỉ chủ sở hữu; xóa `.bin` và cascade `share_links`) |
 | `POST /api/v1/shares` | `Authorization: Bearer <jwt>` | `{"note_id", "recipient_username", "eph_public_key", "share_salt", "wrapped_note_key", "expires_at", ["max_uses"]}` | `{"share_id", "share_path", "note_id", "recipient_username", "expires_at", "max_uses", "access_count", "status": "active", ...}` (`201`) |
-| `GET /api/v1/shares` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`; gồm `max_uses`, `access_count` và `status`: `active`/`expired`/`exhausted`/`revoked`) |
+| `GET /api/v1/shares` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`; danh sách link đã gửi gồm `max_uses`, `access_count` và `status`: `active`/`expired`/`exhausted`/`revoked`) |
+| `GET /api/v1/shares/received` | `Authorization: Bearer <jwt>` | Không | `{"shares": [...]}` (`200`; hộp thư link được chia sẻ tới người dùng hiện tại, kèm `owner_username`) |
 | `GET /api/v1/shares/{share_id}/logs` | `Authorization: Bearer <jwt>` | Không | `{"share_id": "...", "logs": [...]}` (`200`, chỉ chủ sở hữu; lịch sử `granted`/`denied_*` mới nhất trước; `403` nếu khác chủ sở hữu) |
 | `GET /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | Metadata chia sẻ + `eph_public_key`, `share_salt`, `wrapped_note_key`, `encrypted_blob`, `max_uses`, `access_count` (`200`, chỉ đúng người nhận; `403` sai người nhận; `410` hết hạn/thu hồi/hết lượt) |
+| `GET /api/v1/shares/{share_id}/binary` | `Authorization: Bearer <jwt>` | Không | Raw `NSEC` v1 binary stream + gói khóa DH trong `X-Share-*` headers (`200`, kiểm tra lượt truy cập nguyên tử trước khi đọc đĩa) |
 | `DELETE /api/v1/shares/{share_id}` | `Authorization: Bearer <jwt>` | Không | `{"share_id": "...", "revoked": true, "revoked_at": ...}` (`200`, chỉ chủ sở hữu) |
 | `POST /api/v1/shares/purge` | `Authorization: Bearer <jwt>` | `{}` | `{"purged_count": N}` (`200`, xóa các link đã hết hạn/thu hồi/hết lượt của chính chủ sở hữu) |

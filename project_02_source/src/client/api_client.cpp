@@ -1,5 +1,6 @@
 #include "noteshare/client/api_client.hpp"
 
+#include <charconv>
 #include <utility>
 
 #include "noteshare/common/encoding.hpp"
@@ -17,12 +18,27 @@ httplib::Client create_http_client(const std::string& base_url) {
     return cli;
 }
 
+std::optional<std::int64_t> parse_i64(std::string_view s) {
+    if (s.empty()) {
+        return std::nullopt;
+    }
+    std::int64_t v = 0;
+    const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+    if (ec != std::errc{} || ptr != s.data() + s.size()) {
+        return std::nullopt;
+    }
+    return v;
+}
+
 notes::NoteSummary parse_note_summary(const nlohmann::json& j) {
     notes::NoteSummary s;
     s.note_id = j.value("note_id", std::string{});
     s.owner_user_id = j.value("owner_user_id", std::int64_t{0});
     s.original_filename = j.value("original_filename", std::string{});
     s.file_size = j.value("file_size", std::int64_t{0});
+    if (j.contains("expires_at") && j["expires_at"].is_number_integer()) {
+        s.expires_at = j["expires_at"].get<std::int64_t>();
+    }
     s.created_at = j.value("created_at", std::int64_t{0});
     s.updated_at = j.value("updated_at", std::int64_t{0});
     return s;
@@ -35,6 +51,7 @@ sharing::ShareSummary parse_share_summary(const nlohmann::json& j) {
     s.note_id = j.value("note_id", std::string{});
     s.original_filename = j.value("original_filename", std::string{});
     s.owner_user_id = j.value("owner_user_id", std::int64_t{0});
+    s.owner_username = j.value("owner_username", std::string{});
     s.recipient_user_id = j.value("recipient_user_id", std::int64_t{0});
     s.recipient_username = j.value("recipient_username", std::string{});
     s.expires_at = j.value("expires_at", std::int64_t{0});
@@ -326,13 +343,46 @@ common::Result<notes::NoteSummary> ApiClient::upload_note(
     std::string_view access_token,
     const notes::UploadNoteInput& input) const {
     auto cli = create_http_client(server_base_url_);
-    const nlohmann::json req_body = {
+    auto headers = bearer_headers(access_token);
+    headers.emplace("X-NoteShare-Note-Id", input.note_id);
+    headers.emplace(
+        "X-NoteShare-Filename-B64", common::base64url_encode_string(input.original_filename));
+    headers.emplace("X-NoteShare-File-Size", std::to_string(input.file_size));
+    headers.emplace(
+        "X-NoteShare-Wrapped-Key", common::base64url_encode(input.owner_wrapped_key));
+    if (input.expires_at.has_value()) {
+        headers.emplace("X-NoteShare-Expires-At", std::to_string(*input.expires_at));
+    }
+
+    auto res = cli.Post(
+        common::protocol::kNotesBinaryUploadEndpoint,
+        headers,
+        reinterpret_cast<const char*>(input.encrypted_blob.data()),
+        input.encrypted_blob.size(),
+        common::protocol::kOctetStreamContentType);
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<notes::NoteSummary>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+    return common::Result<notes::NoteSummary>::ok(parse_note_summary(parsed.value()));
+}
+
+common::Result<notes::NoteSummary> ApiClient::upload_note_json(
+    std::string_view access_token,
+    const notes::UploadNoteInput& input) const {
+    auto cli = create_http_client(server_base_url_);
+    nlohmann::json req_body = {
         {"note_id", input.note_id},
         {"original_filename", input.original_filename},
         {"file_size", input.file_size},
         {"owner_wrapped_key", common::base64url_encode(input.owner_wrapped_key)},
         {"encrypted_blob", common::base64url_encode(input.encrypted_blob)}
     };
+    if (input.expires_at.has_value()) {
+        req_body["expires_at"] = *input.expires_at;
+    }
     auto res = cli.Post(
         common::protocol::kNotesEndpointPrefix,
         bearer_headers(access_token),
@@ -367,7 +417,88 @@ common::Result<std::vector<notes::NoteSummary>> ApiClient::list_notes(
     return common::Result<std::vector<notes::NoteSummary>>::ok(std::move(items));
 }
 
+common::Result<notes::NoteKeyMetadata> ApiClient::get_note_key(
+    std::string_view access_token,
+    std::string_view note_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kNotesEndpointPrefix) + "/" + std::string(note_id) + "/key";
+    auto res = cli.Get(endpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<notes::NoteKeyMetadata>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    const auto& data = parsed.value();
+    auto wrapped_res = common::base64url_decode(data.value("owner_wrapped_key", std::string{}));
+    if (!wrapped_res) {
+        return common::Result<notes::NoteKeyMetadata>::fail(
+            common::ErrorCode::InternalError, "Malformed owner_wrapped_key in key response");
+    }
+
+    notes::NoteKeyMetadata meta;
+    meta.summary = parse_note_summary(data);
+    meta.owner_wrapped_key = std::move(wrapped_res.value());
+    return common::Result<notes::NoteKeyMetadata>::ok(std::move(meta));
+}
+
 common::Result<notes::NoteDownloadData> ApiClient::download_note(
+    std::string_view access_token,
+    std::string_view note_id) const {
+    auto cli = create_http_client(server_base_url_);
+    const std::string endpoint =
+        std::string(common::protocol::kNotesEndpointPrefix) + "/" +
+        std::string(note_id) + "/binary";
+    auto res = cli.Get(endpoint, bearer_headers(access_token));
+    if (!res) {
+        return common::Result<notes::NoteDownloadData>::fail(
+            common::ErrorCode::NetworkError,
+            "Failed to connect to server at " + server_base_url_);
+    }
+
+    if (res->status != 200) {
+        auto err_env = parse_envelope(res);
+        if (!err_env) {
+            return common::Result<notes::NoteDownloadData>::fail(
+                err_env.error().code, err_env.error().message);
+        }
+        return common::Result<notes::NoteDownloadData>::fail(
+            common::ErrorCode::InternalError, "Unexpected status on binary note download");
+    }
+
+    auto fname_res =
+        common::base64url_decode_to_string(res->get_header_value("X-NoteShare-Filename-B64"));
+    auto wrapped_res =
+        common::base64url_decode(res->get_header_value("X-NoteShare-Wrapped-Key"));
+    if (!fname_res || !wrapped_res) {
+        return common::Result<notes::NoteDownloadData>::fail(
+            common::ErrorCode::InternalError, "Malformed binary download headers");
+    }
+
+    notes::NoteDownloadData out;
+    out.summary.note_id = res->get_header_value("X-NoteShare-Note-Id");
+    out.summary.owner_user_id =
+        parse_i64(res->get_header_value("X-NoteShare-Owner-Id")).value_or(0);
+    out.summary.original_filename = std::move(fname_res.value());
+    out.summary.file_size =
+        parse_i64(res->get_header_value("X-NoteShare-File-Size")).value_or(0);
+    if (res->has_header("X-NoteShare-Expires-At")) {
+        out.summary.expires_at = parse_i64(res->get_header_value("X-NoteShare-Expires-At"));
+    }
+    out.summary.created_at =
+        parse_i64(res->get_header_value("X-NoteShare-Created-At")).value_or(0);
+    out.summary.updated_at =
+        parse_i64(res->get_header_value("X-NoteShare-Updated-At")).value_or(0);
+    out.owner_wrapped_key = std::move(wrapped_res.value());
+    out.encrypted_blob.assign(
+        reinterpret_cast<const std::uint8_t*>(res->body.data()),
+        reinterpret_cast<const std::uint8_t*>(res->body.data()) + res->body.size());
+    return common::Result<notes::NoteDownloadData>::ok(std::move(out));
+}
+
+common::Result<notes::NoteDownloadData> ApiClient::download_note_json(
     std::string_view access_token,
     std::string_view note_id) const {
     auto cli = create_http_client(server_base_url_);
@@ -460,47 +591,86 @@ common::Result<std::vector<sharing::ShareSummary>> ApiClient::list_shares(
     return common::Result<std::vector<sharing::ShareSummary>>::ok(std::move(items));
 }
 
+common::Result<std::vector<sharing::ShareSummary>> ApiClient::list_received_shares(
+    std::string_view access_token) const {
+    auto cli = create_http_client(server_base_url_);
+    auto res = cli.Get(common::protocol::kSharesReceivedEndpoint, bearer_headers(access_token));
+
+    auto parsed = parse_envelope(res);
+    if (!parsed) {
+        return common::Result<std::vector<sharing::ShareSummary>>::fail(
+            parsed.error().code, parsed.error().message);
+    }
+
+    std::vector<sharing::ShareSummary> items;
+    if (parsed.value().contains("shares") && parsed.value()["shares"].is_array()) {
+        for (const auto& j : parsed.value()["shares"]) {
+            items.push_back(parse_share_summary(j));
+        }
+    }
+    return common::Result<std::vector<sharing::ShareSummary>>::ok(std::move(items));
+}
+
 common::Result<sharing::ShareAccessPayload> ApiClient::open_share(
     std::string_view access_token,
     std::string_view share_id) const {
     auto cli = create_http_client(server_base_url_);
     const std::string endpoint =
-        std::string(common::protocol::kSharesEndpointPrefix) + "/" + std::string(share_id);
+        std::string(common::protocol::kSharesEndpointPrefix) + "/" +
+        std::string(share_id) + "/binary";
     auto res = cli.Get(endpoint, bearer_headers(access_token));
-
-    auto parsed = parse_envelope(res);
-    if (!parsed) {
+    if (!res) {
         return common::Result<sharing::ShareAccessPayload>::fail(
-            parsed.error().code, parsed.error().message);
+            common::ErrorCode::NetworkError,
+            "Failed to connect to server at " + server_base_url_);
     }
 
-    const auto& data = parsed.value();
-    auto eph_res = common::base64url_decode(data.value("eph_public_key", std::string{}));
-    auto salt_res = common::base64url_decode(data.value("share_salt", std::string{}));
-    auto wrapped_res = common::base64url_decode(data.value("wrapped_note_key", std::string{}));
-    auto blob_res = common::base64url_decode(data.value("encrypted_blob", std::string{}));
-    if (!eph_res || !salt_res || !wrapped_res || !blob_res) {
+    if (res->status != 200) {
+        auto err_env = parse_envelope(res);
+        if (!err_env) {
+            return common::Result<sharing::ShareAccessPayload>::fail(
+                err_env.error().code, err_env.error().message);
+        }
         return common::Result<sharing::ShareAccessPayload>::fail(
-            common::ErrorCode::InternalError, "Malformed binary fields in share response");
+            common::ErrorCode::InternalError, "Unexpected status on binary share open");
+    }
+
+    auto fname_res =
+        common::base64url_decode_to_string(res->get_header_value("X-NoteShare-Filename-B64"));
+    auto eph_res =
+        common::base64url_decode(res->get_header_value("X-NoteShare-Eph-PubKey"));
+    auto salt_res =
+        common::base64url_decode(res->get_header_value("X-NoteShare-Share-Salt"));
+    auto wrapped_res =
+        common::base64url_decode(res->get_header_value("X-NoteShare-Wrapped-Key"));
+    if (!fname_res || !eph_res || !salt_res || !wrapped_res) {
+        return common::Result<sharing::ShareAccessPayload>::fail(
+            common::ErrorCode::InternalError, "Malformed binary share headers");
     }
 
     sharing::ShareAccessPayload out;
-    out.share_id = data.value("share_id", std::string{});
-    out.note_id = data.value("note_id", std::string{});
-    out.owner_username = data.value("owner_username", std::string{});
-    out.recipient_username = data.value("recipient_username", std::string{});
-    out.original_filename = data.value("original_filename", std::string{});
-    out.file_size = data.value("file_size", std::int64_t{0});
+    out.share_id = res->get_header_value("X-NoteShare-Share-Id");
+    out.note_id = res->get_header_value("X-NoteShare-Note-Id");
+    out.owner_username = res->get_header_value("X-NoteShare-Owner");
+    out.recipient_username = res->get_header_value("X-NoteShare-Recipient");
+    out.original_filename = std::move(fname_res.value());
+    out.file_size =
+        parse_i64(res->get_header_value("X-NoteShare-File-Size")).value_or(0);
     out.eph_public_key = std::move(eph_res.value());
     out.share_salt = std::move(salt_res.value());
     out.wrapped_note_key = std::move(wrapped_res.value());
-    out.encrypted_blob = std::move(blob_res.value());
-    out.expires_at = data.value("expires_at", std::int64_t{0});
-    if (data.contains("max_uses") && data["max_uses"].is_number_integer()) {
-        out.max_uses = data["max_uses"].get<std::int64_t>();
+    out.expires_at =
+        parse_i64(res->get_header_value("X-NoteShare-Expires-At")).value_or(0);
+    if (res->has_header("X-NoteShare-Max-Uses")) {
+        out.max_uses = parse_i64(res->get_header_value("X-NoteShare-Max-Uses"));
     }
-    out.access_count = data.value("access_count", std::int64_t{0});
-    out.created_at = data.value("created_at", std::int64_t{0});
+    out.access_count =
+        parse_i64(res->get_header_value("X-NoteShare-Access-Count")).value_or(0);
+    out.created_at =
+        parse_i64(res->get_header_value("X-NoteShare-Created-At")).value_or(0);
+    out.encrypted_blob.assign(
+        reinterpret_cast<const std::uint8_t*>(res->body.data()),
+        reinterpret_cast<const std::uint8_t*>(res->body.data()) + res->body.size());
     return common::Result<sharing::ShareAccessPayload>::ok(std::move(out));
 }
 

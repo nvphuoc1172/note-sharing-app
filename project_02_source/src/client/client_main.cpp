@@ -40,7 +40,7 @@ void print_usage(const char* prog) {
         << "  whoami                                               Inspect active session\n"
         << "  logout                                               Revoke token & clear local file\n\n"
         << "Encrypted note commands (CRYPT-01/02 & APP-02):\n"
-        << "  upload   --file <path> [--password <p>]              Encrypt (AES-256-GCM) & upload\n"
+        << "  upload   --file <path> [--ttl <sec>] [--password <p>] Encrypt & upload (optional TTL)\n"
         << "  list                                                 List your encrypted notes\n"
         << "  download --note <id> --out <path> [--password <p>]   Download & decrypt note\n"
         << "  delete   --note <id>                                 Delete note & revoke its links\n\n"
@@ -48,7 +48,8 @@ void print_usage(const char* prog) {
         << "  fingerprint [--user <username>]                      Show X25519 public key fingerprint\n"
         << "  share    --note <id> --to <user> --ttl <sec> [--max-uses <n>]\n"
         << "           [--expect-fingerprint <fp>] [--password <p>]\n"
-        << "  shares                                               List your share links\n"
+        << "  shares                                               List outgoing share links\n"
+        << "  received                                             List incoming share links\n"
         << "  share-logs --share <share_id>                        Inspect access audit log for a share link\n"
         << "  unshare  --share <share_id>                          Revoke an active share link\n"
         << "  purge-shares                                         Remove expired/revoked/exhausted links\n"
@@ -159,8 +160,8 @@ int main(int argc, char* argv[]) {
         return a == "--server" || a == "--profile" || a == "--session-file" ||
                a == "--user" || a == "--password" || a == "--file" ||
                a == "--note" || a == "--out" || a == "--to" ||
-               a == "--ttl" || a == "--max-uses" || a == "--expect-fingerprint" ||
-               a == "--share" || a == "--url";
+               a == "--ttl" || a == "--max-uses" || a == "--max-views" ||
+               a == "--expect-fingerprint" || a == "--share" || a == "--url";
     };
 
     for (int i = 1; i < argc; ++i) {
@@ -376,12 +377,21 @@ int main(int argc, char* argv[]) {
         std::string file_path = opts.count("--file") ? opts["--file"]
                                                      : (!positional.empty() ? positional[0] : "");
         if (file_path.empty()) {
-            std::cerr << "Usage: " << argv[0] << " upload --file <path> [--password <pass>]\n";
+            std::cerr << "Usage: " << argv[0]
+                      << " upload --file <path> [--ttl <seconds>] [--password <pass>]\n";
             return 1;
+        }
+        std::optional<std::int64_t> ttl;
+        if (opts.count("--ttl")) {
+            ttl = parse_strict_positive_int64(opts["--ttl"]);
+            if (!ttl.has_value()) {
+                std::cerr << "[ERROR] (INVALID_INPUT) --ttl must be a positive integer\n";
+                return 1;
+            }
         }
         std::string password = resolve_password(opts);
         noteshare::client::SecureNoteClient session_client(saved->server_url);
-        auto res = session_client.upload_note_file(*saved, password, file_path);
+        auto res = session_client.upload_note_file(*saved, password, file_path, ttl);
         noteshare::crypto::cleanse_string(password);
         if (!res) {
             print_error(res.error());
@@ -390,7 +400,11 @@ int main(int argc, char* argv[]) {
         std::cout << "[OK] Uploaded encrypted note '" << res.value().original_filename
                   << "' (note_id=" << res.value().note_id
                   << ", size=" << res.value().file_size
-                  << ", created_at=" << res.value().created_at << ")\n";
+                  << ", created_at=" << res.value().created_at;
+        if (res.value().expires_at.has_value()) {
+            std::cout << ", auto_delete_at=" << *res.value().expires_at;
+        }
+        std::cout << ")\n";
         return 0;
     }
 
@@ -411,7 +425,11 @@ int main(int argc, char* argv[]) {
         }
         for (const auto& n : res.value()) {
             std::cout << n.note_id << "\t" << n.original_filename
-                      << "\t" << n.file_size << " B\tcreated_at=" << n.created_at << "\n";
+                      << "\t" << n.file_size << " B\tcreated_at=" << n.created_at;
+            if (n.expires_at.has_value()) {
+                std::cout << "\texpires_at=" << *n.expires_at;
+            }
+            std::cout << "\n";
         }
         return 0;
     }
@@ -483,10 +501,12 @@ int main(int argc, char* argv[]) {
         }
 
         std::optional<std::int64_t> max_uses;
-        if (opts.count("--max-uses")) {
-            max_uses = parse_strict_positive_int64(opts["--max-uses"]);
+        const std::string max_flag =
+            opts.count("--max-uses") ? "--max-uses" : (opts.count("--max-views") ? "--max-views" : "");
+        if (!max_flag.empty()) {
+            max_uses = parse_strict_positive_int64(opts[max_flag]);
             if (!max_uses.has_value()) {
-                std::cerr << "[ERROR] (INVALID_INPUT) --max-uses must be a positive integer\n";
+                std::cerr << "[ERROR] (INVALID_INPUT) " << max_flag << " must be a positive integer\n";
                 return 1;
             }
         }
@@ -539,6 +559,34 @@ int main(int argc, char* argv[]) {
                 s.max_uses.has_value() ? std::to_string(*s.max_uses) : "inf";
             std::cout << s.share_id << "\tnote=" << s.note_id
                       << "\tto=" << s.recipient_username
+                      << "\tstatus=" << s.status
+                      << "\tuses=" << s.access_count << "/" << max_str
+                      << "\texpires_at=" << s.expires_at
+                      << "\turl=" << saved->server_url << s.share_path << "\n";
+        }
+        return 0;
+    }
+
+    if (cmd == "received") {
+        auto saved = require_session(*session_store, profile_name);
+        if (!saved) {
+            return 1;
+        }
+        noteshare::client::ApiClient session_api(saved->server_url);
+        auto res = session_api.list_received_shares(saved->access_token);
+        if (!res) {
+            print_error(res.error());
+            return 1;
+        }
+        if (res.value().empty()) {
+            std::cout << "(no incoming share links)\n";
+            return 0;
+        }
+        for (const auto& s : res.value()) {
+            const std::string max_str =
+                s.max_uses.has_value() ? std::to_string(*s.max_uses) : "inf";
+            std::cout << s.share_id << "\tfrom=" << s.owner_username
+                      << "\tfile=" << s.original_filename
                       << "\tstatus=" << s.status
                       << "\tuses=" << s.access_count << "/" << max_str
                       << "\texpires_at=" << s.expires_at

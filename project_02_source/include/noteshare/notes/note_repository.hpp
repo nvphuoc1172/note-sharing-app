@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -13,10 +14,6 @@
 
 namespace noteshare::notes {
 
-/**
- * Persists encrypted note metadata in SQLite and opaque encrypted binary
- * blobs on disk under <blobs_dir>/<note_id>.bin (docs/DESIGN.md Section 1 & 6.2).
- */
 class NoteRepository {
 public:
     NoteRepository(
@@ -30,6 +27,7 @@ public:
         std::int64_t owner_user_id,
         const std::string& original_filename,
         std::int64_t file_size,
+        const std::optional<std::int64_t>& expires_at,
         const std::vector<std::uint8_t>& owner_wrapped_key,
         const std::vector<std::uint8_t>& encrypted_blob,
         std::int64_t timestamp);
@@ -41,6 +39,8 @@ public:
     common::Result<std::vector<std::uint8_t>> read_blob(const std::string& blob_path) const;
 
     common::Result<void> delete_note(const std::string& note_id, const std::string& blob_path);
+
+    common::Result<std::size_t> purge_expired_notes(std::int64_t now_utc);
 
 private:
     std::shared_ptr<storage::Database> db_;

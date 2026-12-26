@@ -18,11 +18,14 @@ inline constexpr const char* kAuthMeEndpoint = "/api/v1/auth/me";
 // Users, Notes (APP-02), and Shares (SHARE-01/02) endpoint prefixes
 inline constexpr const char* kUsersEndpointPrefix = "/api/v1/users";
 inline constexpr const char* kNotesEndpointPrefix = "/api/v1/notes";
+inline constexpr const char* kNotesBinaryUploadEndpoint = "/api/v1/notes/binary";
 inline constexpr const char* kSharesEndpointPrefix = "/api/v1/shares";
+inline constexpr const char* kSharesReceivedEndpoint = "/api/v1/shares/received";
 inline constexpr const char* kSharesPurgeEndpoint = "/api/v1/shares/purge";
 
 inline constexpr const char* kAuthHeaderName = "Authorization";
 inline constexpr const char* kBearerPrefix = "Bearer ";
 inline constexpr const char* kJsonContentType = "application/json";
+inline constexpr const char* kOctetStreamContentType = "application/octet-stream";
 
 }  // namespace noteshare::common::protocol

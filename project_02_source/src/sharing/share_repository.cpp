@@ -202,10 +202,11 @@ common::Result<std::vector<ShareListRow>> ShareRepository::list_by_owner(
             "SELECT s.share_id, s.note_id, s.owner_user_id, s.recipient_user_id,"
             "       s.eph_public_key, s.share_salt, s.wrapped_note_key,"
             "       s.expires_at, s.revoked_at, s.max_uses, s.access_count, s.created_at,"
-            "       n.original_filename, u.username "
+            "       n.original_filename, u_owner.username, u_recip.username "
             "FROM share_links s "
             "JOIN notes n ON n.note_id = s.note_id "
-            "JOIN users u ON u.user_id = s.recipient_user_id "
+            "JOIN users u_owner ON u_owner.user_id = s.owner_user_id "
+            "JOIN users u_recip ON u_recip.user_id = s.recipient_user_id "
             "WHERE s.owner_user_id = ?1 "
             "ORDER BY s.created_at DESC, s.share_id ASC;";
 
@@ -224,7 +225,62 @@ common::Result<std::vector<ShareListRow>> ShareRepository::list_by_owner(
                 ShareListRow row;
                 row.link = read_share_row(guard.stmt, 0);
                 row.original_filename = read_text(guard.stmt, 12);
-                row.recipient_username = read_text(guard.stmt, 13);
+                row.owner_username = read_text(guard.stmt, 13);
+                row.recipient_username = read_text(guard.stmt, 14);
+                rows.push_back(std::move(row));
+            } else if (rc == SQLITE_DONE) {
+                break;
+            } else {
+                return common::Result<std::vector<ShareListRow>>::fail(
+                    common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+            }
+        }
+        return common::Result<std::vector<ShareListRow>>::ok(std::move(rows));
+    });
+}
+
+common::Result<std::vector<ShareListRow>> ShareRepository::list_by_recipient(
+    std::int64_t recipient_user_id) {
+    if (!db_) {
+        return common::Result<std::vector<ShareListRow>>::fail(
+            common::ErrorCode::StorageError, "Database is not initialized");
+    }
+
+    return db_->with_connection([&](sqlite3* conn) -> common::Result<std::vector<ShareListRow>> {
+        if (conn == nullptr) {
+            return common::Result<std::vector<ShareListRow>>::fail(
+                common::ErrorCode::StorageError, "Database connection is closed");
+        }
+
+        static constexpr const char* kSql =
+            "SELECT s.share_id, s.note_id, s.owner_user_id, s.recipient_user_id,"
+            "       s.eph_public_key, s.share_salt, s.wrapped_note_key,"
+            "       s.expires_at, s.revoked_at, s.max_uses, s.access_count, s.created_at,"
+            "       n.original_filename, u_owner.username, u_recip.username "
+            "FROM share_links s "
+            "JOIN notes n ON n.note_id = s.note_id "
+            "JOIN users u_owner ON u_owner.user_id = s.owner_user_id "
+            "JOIN users u_recip ON u_recip.user_id = s.recipient_user_id "
+            "WHERE s.recipient_user_id = ?1 "
+            "ORDER BY s.created_at DESC, s.share_id ASC;";
+
+        StmtGuard guard;
+        if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
+            return common::Result<std::vector<ShareListRow>>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+
+        sqlite3_bind_int64(guard.stmt, 1, recipient_user_id);
+
+        std::vector<ShareListRow> rows;
+        while (true) {
+            const int rc = sqlite3_step(guard.stmt);
+            if (rc == SQLITE_ROW) {
+                ShareListRow row;
+                row.link = read_share_row(guard.stmt, 0);
+                row.original_filename = read_text(guard.stmt, 12);
+                row.owner_username = read_text(guard.stmt, 13);
+                row.recipient_username = read_text(guard.stmt, 14);
                 rows.push_back(std::move(row));
             } else if (rc == SQLITE_DONE) {
                 break;

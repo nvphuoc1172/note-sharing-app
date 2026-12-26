@@ -38,6 +38,11 @@ public:
         std::string signing_secret,
         std::int64_t default_ttl_seconds = kDefaultTtlSeconds,
         std::shared_ptr<common::IClock> clock = common::default_system_clock());
+    JwtManager(const JwtManager&) = default;
+    JwtManager& operator=(const JwtManager&) = default;
+    JwtManager(JwtManager&&) noexcept = default;
+    JwtManager& operator=(JwtManager&&) noexcept = default;
+    ~JwtManager();
 
     common::Result<IssuedJwt> issue_token(
         std::int64_t user_id,

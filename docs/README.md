@@ -76,8 +76,9 @@ Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực 
 - `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng (AUTH, AES-256-GCM, Notes CRUD, X25519 DH sharing).
 - `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực, giới hạn đăng nhập sai và kiểm soát quyền (15 test cases).
 - `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
-- `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client, X25519 DH và SHA-256 fingerprint khóa công khai (12 test cases).
-- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, chia sẻ DH, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link, nhật ký truy cập link (`share-logs`) và khởi động lại server (13 test cases).
+- `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client & giới hạn KDF chống DoS, X25519 ephemeral + Mutual X25519 DH và SHA-256 fingerprint khóa công khai (14 test cases).
+- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, tự hủy ghi chú theo TTL, truyền tải nhị phân vs JSON + endpoint `/key`, chia sẻ DH, hộp thư `received`, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link, nhật ký truy cập link (`share-logs`) và khởi động lại server (16 test cases).
+- `build/perf_benchmark.exe`: Chương trình đo thực nghiệm thông lượng `AES-256-GCM`, độ trễ `X25519 + HKDF`, mức giảm băng thông/độ trễ của truyền tải nhị phân `application/octet-stream` so với JSON+Base64URL và endpoint `/notes/<id>/key`.
 
 ---
 
@@ -111,8 +112,8 @@ $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 .\build\note_cli.exe --profile alice login --user alice --password MatKhauManh_2026!
 .\build\note_cli.exe --profile alice whoami
 
-# Mã hóa AES-256-GCM phía client và tải ghi chú lên server, liệt kê, tải về giải mã
-.\build\note_cli.exe --profile alice upload --file note.txt --password MatKhauManh_2026!
+# Mã hóa AES-256-GCM phía client và tải ghi chú lên server (tùy chọn --ttl tự hủy trên server), liệt kê, tải về giải mã
+.\build\note_cli.exe --profile alice upload --file note.txt --ttl 3600 --password MatKhauManh_2026!
 .\build\note_cli.exe --profile alice list
 .\build\note_cli.exe --profile alice download --note <note_id> --out decrypted.txt --password MatKhauManh_2026!
 
@@ -127,6 +128,7 @@ $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 # Chia sẻ đầu cuối bằng X25519 DH + URL tạm thời (tùy chọn --max-uses và --expect-fingerprint)
 .\build\note_cli.exe --profile alice share --note <note_id> --to bob --ttl 300 --max-uses 1 --expect-fingerprint <bob_fp> --password MatKhauManh_2026!
 .\build\note_cli.exe --profile alice shares
+.\build\note_cli.exe --profile bob received
 .\build\note_cli.exe --profile bob open --url http://127.0.0.1:8080/api/v1/shares/<share_id> --out bob_note.txt --password MatKhauKhac_2026!
 
 # Xem nhật ký truy cập link chia sẻ (chỉ chủ sở hữu), thu hồi, dọn link, xóa ghi chú và đăng xuất

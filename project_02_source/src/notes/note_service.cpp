@@ -60,6 +60,14 @@ common::Result<void> NoteService::validate_filename(std::string_view filename) {
     return common::Result<void>::ok();
 }
 
+common::Result<std::size_t> NoteService::purge_expired_notes() {
+    if (!repository_) {
+        return common::Result<std::size_t>::fail(
+            common::ErrorCode::InternalError, "Note repository is not configured");
+    }
+    return repository_->purge_expired_notes(clock_->now_unix_seconds());
+}
+
 common::Result<NoteSummary> NoteService::upload_note(
     const auth::AuthenticatedPrincipal& actor,
     const UploadNoteInput& input) {
@@ -84,6 +92,13 @@ common::Result<NoteSummary> NoteService::upload_note(
             common::ErrorCode::InvalidInput, "file_size must be non-negative");
     }
 
+    const std::int64_t now = clock_->now_unix_seconds();
+    if (input.expires_at.has_value() && *input.expires_at <= now) {
+        return common::Result<NoteSummary>::fail(
+            common::ErrorCode::InvalidInput,
+            "Note expires_at must be strictly in the future (UTC Unix seconds)");
+    }
+
     constexpr std::size_t kExpectedWrappedKeyLen =
         crypto::AesGcmNoteCryptoEngine::kNonceBytes +
         crypto::AesGcmNoteCryptoEngine::kTagBytes +
@@ -105,12 +120,23 @@ common::Result<NoteSummary> NoteService::upload_note(
             "encrypted_blob must use NSEC v1 binary ciphertext format");
     }
 
-    const std::int64_t now = clock_->now_unix_seconds();
+    const std::size_t expected_blob_size =
+        crypto::AesGcmNoteCryptoEngine::kBlobHeaderBytes +
+        static_cast<std::size_t>(input.file_size);
+    if (input.encrypted_blob.size() != expected_blob_size) {
+        return common::Result<NoteSummary>::fail(
+            common::ErrorCode::InvalidInput,
+            "Declared file_size does not match NSEC AES-GCM ciphertext length");
+    }
+
+    (void)repository_->purge_expired_notes(now);
+
     auto created_res = repository_->create_note(
         input.note_id,
         actor.user_id,
         input.original_filename,
         input.file_size,
+        input.expires_at,
         input.owner_wrapped_key,
         input.encrypted_blob,
         now);
@@ -127,7 +153,47 @@ common::Result<std::vector<NoteSummary>> NoteService::list_notes(
         return common::Result<std::vector<NoteSummary>>::fail(
             common::ErrorCode::InternalError, "Note repository is not configured");
     }
+    (void)repository_->purge_expired_notes(clock_->now_unix_seconds());
     return repository_->list_by_owner(actor.user_id);
+}
+
+common::Result<NoteKeyMetadata> NoteService::get_note_key_metadata(
+    const auth::AuthenticatedPrincipal& actor,
+    const std::string& note_id) {
+    if (!repository_) {
+        return common::Result<NoteKeyMetadata>::fail(
+            common::ErrorCode::InternalError, "Note repository is not configured");
+    }
+    auto id_check = validate_note_id(note_id);
+    if (!id_check) {
+        return common::Result<NoteKeyMetadata>::fail(
+            id_check.error().code, id_check.error().message);
+    }
+
+    (void)repository_->purge_expired_notes(clock_->now_unix_seconds());
+
+    auto found_res = repository_->find_by_id(note_id);
+    if (!found_res) {
+        return common::Result<NoteKeyMetadata>::fail(
+            found_res.error().code, found_res.error().message);
+    }
+    if (!found_res.value().has_value()) {
+        return common::Result<NoteKeyMetadata>::fail(
+            common::ErrorCode::NotFound, "Note not found (or automatically deleted after expiry)");
+    }
+
+    const auto& rec = found_res.value().value();
+    auto owner_check = access_control::AccessControl::require_resource_owner(
+        actor, rec.summary.owner_user_id, "note");
+    if (!owner_check) {
+        return common::Result<NoteKeyMetadata>::fail(
+            owner_check.error().code, owner_check.error().message);
+    }
+
+    NoteKeyMetadata meta;
+    meta.summary = rec.summary;
+    meta.owner_wrapped_key = rec.owner_wrapped_key;
+    return common::Result<NoteKeyMetadata>::ok(std::move(meta));
 }
 
 common::Result<NoteDownloadData> NoteService::download_note(
@@ -143,6 +209,8 @@ common::Result<NoteDownloadData> NoteService::download_note(
             id_check.error().code, id_check.error().message);
     }
 
+    (void)repository_->purge_expired_notes(clock_->now_unix_seconds());
+
     auto found_res = repository_->find_by_id(note_id);
     if (!found_res) {
         return common::Result<NoteDownloadData>::fail(
@@ -150,7 +218,7 @@ common::Result<NoteDownloadData> NoteService::download_note(
     }
     if (!found_res.value().has_value()) {
         return common::Result<NoteDownloadData>::fail(
-            common::ErrorCode::NotFound, "Note not found");
+            common::ErrorCode::NotFound, "Note not found (or automatically deleted after expiry)");
     }
 
     const auto& rec = found_res.value().value();
@@ -185,6 +253,8 @@ common::Result<void> NoteService::delete_note(
     if (!id_check) {
         return id_check;
     }
+
+    (void)repository_->purge_expired_notes(clock_->now_unix_seconds());
 
     auto found_res = repository_->find_by_id(note_id);
     if (!found_res) {

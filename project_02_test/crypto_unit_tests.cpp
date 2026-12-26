@@ -344,6 +344,59 @@ TEST_CASE(x25519_public_key_fingerprint_rejects_invalid_key_length) {
     REQUIRE_EQ(res.error().code, common::ErrorCode::InvalidInput);
 }
 
+TEST_CASE(kdf_iterations_out_of_bounds_is_rejected_to_prevent_client_dos) {
+    auto salt = crypto::AesGcmNoteCryptoEngine::random_bytes(16).value();
+
+    auto too_low = crypto::KeyManager::derive_client_keys("ValidPass_2026!", salt, 9999);
+    REQUIRE_FALSE(too_low.is_ok());
+    REQUIRE_EQ(too_low.error().code, common::ErrorCode::InvalidInput);
+
+    auto too_high = crypto::KeyManager::derive_client_keys("ValidPass_2026!", salt, 2000001);
+    REQUIRE_FALSE(too_high.is_ok());
+    REQUIRE_EQ(too_high.error().code, common::ErrorCode::InvalidInput);
+}
+
+TEST_CASE(mutual_x25519_dh_authenticates_sender_and_rejects_impersonation) {
+    auto alice = crypto::KeyManager::generate_x25519_keypair().value();
+    auto bob = crypto::KeyManager::generate_x25519_keypair().value();
+    auto eve = crypto::KeyManager::generate_x25519_keypair().value();
+
+    crypto::AesGcmNoteCryptoEngine engine;
+    auto note_key = engine.generate_note_key().value();
+    const std::string note_id = "1234567890abcdef1234567890abcdef";
+
+    auto bundle = sharing::DhSessionEngine::wrap_note_key_mutual(
+        note_key, alice.private_key, alice.public_key, bob.public_key, note_id, "alice", "bob");
+    REQUIRE_TRUE(bundle.is_ok());
+
+    auto unwrapped = sharing::DhSessionEngine::unwrap_note_key_mutual(
+        bundle.value(),
+        alice.public_key,
+        bob.private_key,
+        bob.public_key,
+        note_id,
+        "alice",
+        "bob");
+    REQUIRE_TRUE(unwrapped.is_ok());
+    REQUIRE_EQ(unwrapped.value(), note_key);
+
+    // Impersonation: Eve wraps with Eve's private key while claiming Alice's public key
+    auto forged = sharing::DhSessionEngine::wrap_note_key_mutual(
+        note_key, eve.private_key, alice.public_key, bob.public_key, note_id, "alice", "bob");
+    REQUIRE_TRUE(forged.is_ok());
+
+    auto forged_unwrap = sharing::DhSessionEngine::unwrap_note_key_mutual(
+        forged.value(),
+        alice.public_key,
+        bob.private_key,
+        bob.public_key,
+        note_id,
+        "alice",
+        "bob");
+    REQUIRE_FALSE(forged_unwrap.is_ok());
+    REQUIRE_EQ(forged_unwrap.error().code, common::ErrorCode::CryptoError);
+}
+
 int main() {
     return noteshare::testing::run_all_tests("crypto_unit_tests");
 }

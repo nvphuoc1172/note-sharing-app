@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ struct NoteSummary {
     std::int64_t owner_user_id = 0;
     std::string original_filename;
     std::int64_t file_size = 0;
+    std::optional<std::int64_t> expires_at;  // Optional self-destruct timestamp (UTC seconds)
     std::int64_t created_at = 0;
     std::int64_t updated_at = 0;
 };
@@ -25,10 +27,16 @@ struct NoteRecord {
     std::vector<std::uint8_t> owner_wrapped_key;
 };
 
+struct NoteKeyMetadata {
+    NoteSummary summary;
+    std::vector<std::uint8_t> owner_wrapped_key;
+};
+
 struct UploadNoteInput {
     std::string note_id;
     std::string original_filename;
     std::int64_t file_size = 0;
+    std::optional<std::int64_t> expires_at;
     std::vector<std::uint8_t> owner_wrapped_key;
     std::vector<std::uint8_t> encrypted_blob;
 };

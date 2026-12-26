@@ -75,6 +75,7 @@ public:
     static constexpr std::size_t kX25519KeyBytes = 32;
     static constexpr int kDefaultKdfIterations = 210000;
     static constexpr int kMinKdfIterations = 10000;
+    static constexpr int kMaxKdfIterations = 2000000;
 
     static common::Result<std::vector<std::uint8_t>> hkdf_sha256(
         const std::vector<std::uint8_t>& ikm,

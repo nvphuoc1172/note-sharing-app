@@ -52,15 +52,27 @@ public:
         std::string_view access_token,
         std::string_view target_username) const;
 
-    // Notes CRUD (APP-02)
+    // Notes CRUD (APP-02): default upload/download use zero-Base64 binary octet-stream
     common::Result<notes::NoteSummary> upload_note(
+        std::string_view access_token,
+        const notes::UploadNoteInput& input) const;
+
+    common::Result<notes::NoteSummary> upload_note_json(
         std::string_view access_token,
         const notes::UploadNoteInput& input) const;
 
     common::Result<std::vector<notes::NoteSummary>> list_notes(
         std::string_view access_token) const;
 
+    common::Result<notes::NoteKeyMetadata> get_note_key(
+        std::string_view access_token,
+        std::string_view note_id) const;
+
     common::Result<notes::NoteDownloadData> download_note(
+        std::string_view access_token,
+        std::string_view note_id) const;
+
+    common::Result<notes::NoteDownloadData> download_note_json(
         std::string_view access_token,
         std::string_view note_id) const;
 
@@ -74,6 +86,9 @@ public:
         const sharing::CreateShareInput& input) const;
 
     common::Result<std::vector<sharing::ShareSummary>> list_shares(
+        std::string_view access_token) const;
+
+    common::Result<std::vector<sharing::ShareSummary>> list_received_shares(
         std::string_view access_token) const;
 
     common::Result<sharing::ShareAccessPayload> open_share(

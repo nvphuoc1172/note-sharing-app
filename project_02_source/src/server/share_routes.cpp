@@ -26,6 +26,7 @@ nlohmann::json share_summary_to_json(const sharing::ShareSummary& s) {
         {"note_id", s.note_id},
         {"original_filename", s.original_filename},
         {"owner_user_id", s.owner_user_id},
+        {"owner_username", s.owner_username},
         {"recipient_user_id", s.recipient_user_id},
         {"recipient_username", s.recipient_username},
         {"expires_at", s.expires_at},
@@ -142,6 +143,30 @@ void register_share_routes(
             send_json_success(res, 200, {{"shares", arr}});
         });
 
+    // GET /api/v1/shares/received (shares sent to current user)
+    http.Get(
+        common::protocol::kSharesReceivedEndpoint,
+        [share_service, access_control](const httplib::Request& req, httplib::Response& res) {
+            auto principal_res = access_control->require_authenticated(get_auth_header(req));
+            if (!principal_res) {
+                send_json_error(
+                    res, principal_res.error().code, principal_res.error().message);
+                return;
+            }
+
+            auto list_res = share_service->list_received_shares(principal_res.value());
+            if (!list_res) {
+                send_json_error(res, list_res.error().code, list_res.error().message);
+                return;
+            }
+
+            nlohmann::json arr = nlohmann::json::array();
+            for (const auto& s : list_res.value()) {
+                arr.push_back(share_summary_to_json(s));
+            }
+            send_json_success(res, 200, {{"shares", arr}});
+        });
+
     // GET /api/v1/shares/<share_id>/logs
     http.Get(
         R"(/api/v1/shares/([A-Za-z0-9_-]+)/logs)",
@@ -172,6 +197,52 @@ void register_share_routes(
                 });
             }
             send_json_success(res, 200, {{"share_id", share_id}, {"logs", arr}});
+        });
+
+    // GET /api/v1/shares/<share_id>/binary (Zero-Base64 raw binary ciphertext share access)
+    http.Get(
+        R"(/api/v1/shares/([A-Za-z0-9_-]+)/binary)",
+        [share_service, access_control](const httplib::Request& req, httplib::Response& res) {
+            auto principal_res = access_control->require_authenticated(get_auth_header(req));
+            if (!principal_res) {
+                send_json_error(
+                    res, principal_res.error().code, principal_res.error().message);
+                return;
+            }
+
+            const std::string share_id = req.matches[1].str();
+            auto open_res = share_service->open_share(principal_res.value(), share_id);
+            if (!open_res) {
+                send_json_error(res, open_res.error().code, open_res.error().message);
+                return;
+            }
+
+            const auto& p = open_res.value();
+            res.status = 200;
+            res.set_header("X-NoteShare-Share-Id", p.share_id);
+            res.set_header("X-NoteShare-Note-Id", p.note_id);
+            res.set_header("X-NoteShare-Owner", p.owner_username);
+            res.set_header("X-NoteShare-Recipient", p.recipient_username);
+            res.set_header(
+                "X-NoteShare-Filename-B64",
+                common::base64url_encode_string(p.original_filename));
+            res.set_header("X-NoteShare-File-Size", std::to_string(p.file_size));
+            res.set_header(
+                "X-NoteShare-Eph-PubKey", common::base64url_encode(p.eph_public_key));
+            res.set_header(
+                "X-NoteShare-Share-Salt", common::base64url_encode(p.share_salt));
+            res.set_header(
+                "X-NoteShare-Wrapped-Key", common::base64url_encode(p.wrapped_note_key));
+            res.set_header("X-NoteShare-Expires-At", std::to_string(p.expires_at));
+            if (p.max_uses.has_value()) {
+                res.set_header("X-NoteShare-Max-Uses", std::to_string(*p.max_uses));
+            }
+            res.set_header("X-NoteShare-Access-Count", std::to_string(p.access_count));
+            res.set_header("X-NoteShare-Created-At", std::to_string(p.created_at));
+            res.set_content(
+                reinterpret_cast<const char*>(p.encrypted_blob.data()),
+                p.encrypted_blob.size(),
+                common::protocol::kOctetStreamContentType);
         });
 
     // GET /api/v1/shares/<share_id>

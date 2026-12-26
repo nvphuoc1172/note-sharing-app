@@ -64,6 +64,15 @@ common::Result<std::shared_ptr<Database>> Database::open(const std::string& db_p
             common::ErrorCode::StorageError, "Failed to open SQLite database: " + err_msg);
     }
 
+    if (db_path != ":memory:") {
+        std::error_code perm_ec;
+        std::filesystem::permissions(
+            db_path,
+            std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+            std::filesystem::perm_options::replace,
+            perm_ec);
+    }
+
     auto init_res = instance->initialize_pragmas_and_schema();
     if (!init_res) {
         return common::Result<std::shared_ptr<Database>>::fail(
@@ -96,7 +105,9 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
     auto pragma_res = exec_sql(
         "PRAGMA foreign_keys = ON;"
         "PRAGMA busy_timeout = 5000;"
-        "PRAGMA journal_mode = WAL;");
+        "PRAGMA journal_mode = WAL;"
+        "PRAGMA synchronous = NORMAL;"
+        "PRAGMA temp_store = MEMORY;");
     if (!pragma_res) {
         return pragma_res;
     }
@@ -135,6 +146,7 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
             blob_path          TEXT    NOT NULL,
             file_size          INTEGER NOT NULL,
             owner_wrapped_key  BLOB    NOT NULL,
+            expires_at         INTEGER,
             created_at         INTEGER NOT NULL,
             updated_at         INTEGER NOT NULL,
             FOREIGN KEY (owner_user_id) REFERENCES users(user_id) ON DELETE CASCADE
@@ -142,6 +154,8 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
 
         CREATE INDEX IF NOT EXISTS idx_notes_owner_user_id
             ON notes(owner_user_id);
+        CREATE INDEX IF NOT EXISTS idx_notes_expires_at
+            ON notes(expires_at);
 
         CREATE TABLE IF NOT EXISTS share_links (
             share_id           TEXT    PRIMARY KEY,
@@ -229,6 +243,18 @@ common::Result<void> Database::initialize_pragmas_and_schema() {
                     }
                     return common::Result<void>::fail(common::ErrorCode::StorageError, msg);
                 }
+            }
+        }
+        if (!table_has_column(conn, "notes", "expires_at")) {
+            char* err = nullptr;
+            if (sqlite3_exec(
+                    conn, "ALTER TABLE notes ADD COLUMN expires_at INTEGER;", nullptr, nullptr, &err) !=
+                SQLITE_OK) {
+                const std::string msg = err != nullptr ? err : "Schema migration failed";
+                if (err != nullptr) {
+                    sqlite3_free(err);
+                }
+                return common::Result<void>::fail(common::ErrorCode::StorageError, msg);
             }
         }
         return common::Result<void>::ok();

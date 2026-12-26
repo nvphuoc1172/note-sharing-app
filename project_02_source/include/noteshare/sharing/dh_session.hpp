@@ -51,6 +51,32 @@ public:
         const std::vector<std::uint8_t>& recipient_dh_private_key,
         std::string_view note_id,
         std::string_view recipient_username);
+
+    static std::string make_mutual_share_context(
+        std::string_view note_id,
+        std::string_view sender_username,
+        std::string_view recipient_username,
+        const std::vector<std::uint8_t>& eph_public_key,
+        const std::vector<std::uint8_t>& sender_dh_public_key,
+        const std::vector<std::uint8_t>& recipient_dh_public_key);
+
+    static common::Result<WrappedShareKeyBundle> wrap_note_key_mutual(
+        const std::vector<std::uint8_t>& note_key,
+        const std::vector<std::uint8_t>& sender_dh_private_key,
+        const std::vector<std::uint8_t>& sender_dh_public_key,
+        const std::vector<std::uint8_t>& recipient_dh_public_key,
+        std::string_view note_id,
+        std::string_view sender_username,
+        std::string_view recipient_username);
+
+    static common::Result<std::vector<std::uint8_t>> unwrap_note_key_mutual(
+        const WrappedShareKeyBundle& bundle,
+        const std::vector<std::uint8_t>& sender_dh_public_key,
+        const std::vector<std::uint8_t>& recipient_dh_private_key,
+        const std::vector<std::uint8_t>& recipient_dh_public_key,
+        std::string_view note_id,
+        std::string_view sender_username,
+        std::string_view recipient_username);
 };
 
 }  // namespace noteshare::sharing

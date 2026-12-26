@@ -87,9 +87,11 @@ common::Result<void> AuthService::validate_key_bundle(const crypto::UserKeyBundl
         return common::Result<void>::fail(
             common::ErrorCode::InvalidInput, "kdf_salt must be exactly 16 bytes");
     }
-    if (bundle.kdf_iterations < crypto::KeyManager::kMinKdfIterations) {
+    if (bundle.kdf_iterations < crypto::KeyManager::kMinKdfIterations ||
+        bundle.kdf_iterations > crypto::KeyManager::kMaxKdfIterations) {
         return common::Result<void>::fail(
-            common::ErrorCode::InvalidInput, "kdf_iterations is below minimum security threshold");
+            common::ErrorCode::InvalidInput,
+            "kdf_iterations must be between 10,000 and 2,000,000");
     }
     if (bundle.dh_public_key.size() != crypto::KeyManager::kX25519KeyBytes) {
         return common::Result<void>::fail(

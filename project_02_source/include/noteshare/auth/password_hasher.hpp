@@ -30,6 +30,11 @@ public:
     explicit PasswordHasher(
         std::string server_pepper,
         int iterations = kDefaultIterations);
+    PasswordHasher(const PasswordHasher&) = default;
+    PasswordHasher& operator=(const PasswordHasher&) = default;
+    PasswordHasher(PasswordHasher&&) noexcept = default;
+    PasswordHasher& operator=(PasswordHasher&&) noexcept = default;
+    ~PasswordHasher();
 
     common::Result<PasswordHashRecord> hash_password(std::string_view password) const;
 

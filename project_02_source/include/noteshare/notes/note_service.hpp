@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -33,6 +34,10 @@ public:
     common::Result<std::vector<NoteSummary>> list_notes(
         const auth::AuthenticatedPrincipal& actor);
 
+    common::Result<NoteKeyMetadata> get_note_key_metadata(
+        const auth::AuthenticatedPrincipal& actor,
+        const std::string& note_id);
+
     common::Result<NoteDownloadData> download_note(
         const auth::AuthenticatedPrincipal& actor,
         const std::string& note_id);
@@ -40,6 +45,8 @@ public:
     common::Result<void> delete_note(
         const auth::AuthenticatedPrincipal& actor,
         const std::string& note_id);
+
+    common::Result<std::size_t> purge_expired_notes();
 
 private:
     std::shared_ptr<NoteRepository> repository_;

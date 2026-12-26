@@ -84,13 +84,14 @@ common::Result<std::vector<std::uint8_t>> KeyManager::hkdf_sha256(
             common::ErrorCode::InvalidInput, "HKDF requires non-empty input key material and length");
     }
 
-    EvpKdfPtr kdf(EVP_KDF_fetch(nullptr, "HKDF", nullptr));
-    if (!kdf) {
+    // Cache fetched OpenSSL HKDF handle across calls to avoid repeated provider table locks.
+    static const EvpKdfPtr kCachedHkdf(EVP_KDF_fetch(nullptr, "HKDF", nullptr));
+    if (!kCachedHkdf) {
         return common::Result<std::vector<std::uint8_t>>::fail(
             common::ErrorCode::CryptoError, "Failed to fetch OpenSSL HKDF implementation");
     }
 
-    EvpKdfCtxPtr ctx(EVP_KDF_CTX_new(kdf.get()));
+    EvpKdfCtxPtr ctx(EVP_KDF_CTX_new(kCachedHkdf.get()));
     if (!ctx) {
         return common::Result<std::vector<std::uint8_t>>::fail(
             common::ErrorCode::CryptoError, "Failed to create EVP_KDF_CTX for HKDF");
@@ -137,9 +138,11 @@ common::Result<DerivedClientKeys> KeyManager::derive_client_keys(
         return common::Result<DerivedClientKeys>::fail(
             common::ErrorCode::InvalidInput, "Password must not be empty");
     }
-    if (kdf_salt.size() < kSaltBytes || iterations < kMinKdfIterations) {
+    if (kdf_salt.size() < kSaltBytes || iterations < kMinKdfIterations ||
+        iterations > kMaxKdfIterations) {
         return common::Result<DerivedClientKeys>::fail(
-            common::ErrorCode::InvalidInput, "Invalid client KDF salt or iteration count");
+            common::ErrorCode::InvalidInput,
+            "Invalid client KDF salt or out-of-bounds iteration count");
     }
 
     std::vector<std::uint8_t> master_secret(kKeyBytes, 0);

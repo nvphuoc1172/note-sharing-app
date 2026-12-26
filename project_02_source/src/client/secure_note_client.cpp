@@ -222,7 +222,13 @@ common::Result<notes::NoteSummary> SecureNoteClient::upload_note_bytes(
     const StoredSession& session,
     std::string_view raw_password,
     std::string_view original_filename,
-    const std::vector<std::uint8_t>& plaintext) const {
+    const std::vector<std::uint8_t>& plaintext,
+    std::optional<std::int64_t> ttl_seconds) const {
+    if (ttl_seconds.has_value() && *ttl_seconds <= 0) {
+        return common::Result<notes::NoteSummary>::fail(
+            common::ErrorCode::InvalidInput, "Note TTL must be a positive number of seconds");
+    }
+
     auto keys_res = derive_session_keys(session, raw_password);
     if (!keys_res) {
         return common::Result<notes::NoteSummary>::fail(
@@ -269,6 +275,9 @@ common::Result<notes::NoteSummary> SecureNoteClient::upload_note_bytes(
     input.note_id = std::move(note_id_res.value());
     input.original_filename = std::string(original_filename);
     input.file_size = static_cast<std::int64_t>(plaintext.size());
+    if (ttl_seconds.has_value()) {
+        input.expires_at = clock_->now_unix_seconds() + *ttl_seconds;
+    }
     input.owner_wrapped_key = std::move(wrapped_key_res.value());
     input.encrypted_blob = std::move(blob_res.value());
 
@@ -278,14 +287,16 @@ common::Result<notes::NoteSummary> SecureNoteClient::upload_note_bytes(
 common::Result<notes::NoteSummary> SecureNoteClient::upload_note_file(
     const StoredSession& session,
     std::string_view raw_password,
-    const std::filesystem::path& file_path) const {
+    const std::filesystem::path& file_path,
+    std::optional<std::int64_t> ttl_seconds) const {
     auto bytes_res = read_file_bytes(file_path);
     if (!bytes_res) {
         return common::Result<notes::NoteSummary>::fail(
             bytes_res.error().code, bytes_res.error().message);
     }
     const std::string filename = file_path.filename().string();
-    auto res = upload_note_bytes(session, raw_password, filename, bytes_res.value());
+    auto res =
+        upload_note_bytes(session, raw_password, filename, bytes_res.value(), ttl_seconds);
     crypto::cleanse_bytes(bytes_res.value());
     return res;
 }
@@ -387,10 +398,11 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
             keys_res.error().code, keys_res.error().message);
     }
 
-    auto dl_res = api_.download_note(session.access_token, note_id);
-    if (!dl_res) {
+    // Fetch ONLY the 60-byte owner_wrapped_key (~309B JSON) instead of full ciphertext blob!
+    auto key_meta_res = api_.get_note_key(session.access_token, note_id);
+    if (!key_meta_res) {
         return common::Result<CreatedShareResult>::fail(
-            dl_res.error().code, dl_res.error().message);
+            key_meta_res.error().code, key_meta_res.error().message);
     }
 
     auto recip_pub_res = api_.get_user_public_key(session.access_token, recipient_username);
@@ -420,9 +432,9 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     }
 
     auto note_key_res = crypto::KeyManager::unwrap_note_key_for_owner(
-        dl_res.value().owner_wrapped_key,
+        key_meta_res.value().owner_wrapped_key,
         keys_res.value().master_key,
-        dl_res.value().summary.note_id);
+        key_meta_res.value().summary.note_id);
     if (!note_key_res) {
         return common::Result<CreatedShareResult>::fail(
             note_key_res.error().code, note_key_res.error().message);
@@ -431,7 +443,7 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     auto dh_wrap_res = sharing::DhSessionEngine::wrap_note_key_for_recipient(
         note_key_res.value(),
         recip_pub_res.value().dh_public_key,
-        dl_res.value().summary.note_id,
+        key_meta_res.value().summary.note_id,
         recip_pub_res.value().username);
     crypto::cleanse_bytes(note_key_res.value());
     if (!dh_wrap_res) {
@@ -440,7 +452,7 @@ common::Result<CreatedShareResult> SecureNoteClient::share_note(
     }
 
     sharing::CreateShareInput input;
-    input.note_id = dl_res.value().summary.note_id;
+    input.note_id = key_meta_res.value().summary.note_id;
     input.recipient_username = recip_pub_res.value().username;
     input.eph_public_key = std::move(dh_wrap_res.value().eph_public_key);
     input.share_salt = std::move(dh_wrap_res.value().share_salt);

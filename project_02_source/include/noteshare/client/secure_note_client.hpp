@@ -66,12 +66,14 @@ public:
         const StoredSession& session,
         std::string_view raw_password,
         std::string_view original_filename,
-        const std::vector<std::uint8_t>& plaintext) const;
+        const std::vector<std::uint8_t>& plaintext,
+        std::optional<std::int64_t> ttl_seconds = std::nullopt) const;
 
     common::Result<notes::NoteSummary> upload_note_file(
         const StoredSession& session,
         std::string_view raw_password,
-        const std::filesystem::path& file_path) const;
+        const std::filesystem::path& file_path,
+        std::optional<std::int64_t> ttl_seconds = std::nullopt) const;
 
     common::Result<DecryptedNoteResult> download_note_bytes(
         const StoredSession& session,

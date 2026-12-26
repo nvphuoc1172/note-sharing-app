@@ -16,6 +16,15 @@ PasswordHasher::PasswordHasher(std::string server_pepper, int iterations)
     RAND_bytes(dummy_salt_.data(), static_cast<int>(dummy_salt_.size()));
 }
 
+PasswordHasher::~PasswordHasher() {
+    if (!server_pepper_.empty()) {
+        OPENSSL_cleanse(server_pepper_.data(), server_pepper_.size());
+    }
+    if (!dummy_salt_.empty()) {
+        OPENSSL_cleanse(dummy_salt_.data(), dummy_salt_.size());
+    }
+}
+
 common::Result<std::vector<std::uint8_t>> PasswordHasher::derive_key(
     std::string_view password,
     const std::vector<std::uint8_t>& salt,

@@ -95,6 +95,7 @@ common::Result<NoteRecord> NoteRepository::create_note(
     std::int64_t owner_user_id,
     const std::string& original_filename,
     std::int64_t file_size,
+    const std::optional<std::int64_t>& expires_at,
     const std::vector<std::uint8_t>& owner_wrapped_key,
     const std::vector<std::uint8_t>& encrypted_blob,
     std::int64_t timestamp) {
@@ -120,8 +121,8 @@ common::Result<NoteRecord> NoteRepository::create_note(
         static constexpr const char* kSql =
             "INSERT INTO notes ("
             "  note_id, owner_user_id, original_filename, blob_path, file_size,"
-            "  owner_wrapped_key, created_at, updated_at"
-            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8);";
+            "  owner_wrapped_key, expires_at, created_at, updated_at"
+            ") VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9);";
 
         StmtGuard guard;
         if (sqlite3_prepare_v2(conn, kSql, -1, &guard.stmt, nullptr) != SQLITE_OK) {
@@ -151,8 +152,13 @@ common::Result<NoteRecord> NoteRepository::create_note(
             owner_wrapped_key.data(),
             static_cast<int>(owner_wrapped_key.size()),
             SQLITE_STATIC);
-        sqlite3_bind_int64(guard.stmt, 7, timestamp);
+        if (expires_at.has_value()) {
+            sqlite3_bind_int64(guard.stmt, 7, *expires_at);
+        } else {
+            sqlite3_bind_null(guard.stmt, 7);
+        }
         sqlite3_bind_int64(guard.stmt, 8, timestamp);
+        sqlite3_bind_int64(guard.stmt, 9, timestamp);
 
         const int rc = sqlite3_step(guard.stmt);
         if (rc == SQLITE_CONSTRAINT) {
@@ -169,6 +175,7 @@ common::Result<NoteRecord> NoteRepository::create_note(
         rec.summary.owner_user_id = owner_user_id;
         rec.summary.original_filename = original_filename;
         rec.summary.file_size = file_size;
+        rec.summary.expires_at = expires_at;
         rec.summary.created_at = timestamp;
         rec.summary.updated_at = timestamp;
         rec.blob_path = stored_path;
@@ -198,7 +205,7 @@ common::Result<std::optional<NoteRecord>> NoteRepository::find_by_id(
 
         static constexpr const char* kSql =
             "SELECT note_id, owner_user_id, original_filename, blob_path, file_size,"
-            "       owner_wrapped_key, created_at, updated_at "
+            "       owner_wrapped_key, expires_at, created_at, updated_at "
             "FROM notes WHERE note_id = ?1 LIMIT 1;";
 
         StmtGuard guard;
@@ -219,8 +226,11 @@ common::Result<std::optional<NoteRecord>> NoteRepository::find_by_id(
             rec.blob_path = read_text(guard.stmt, 3);
             rec.summary.file_size = sqlite3_column_int64(guard.stmt, 4);
             rec.owner_wrapped_key = read_blob_col(guard.stmt, 5);
-            rec.summary.created_at = sqlite3_column_int64(guard.stmt, 6);
-            rec.summary.updated_at = sqlite3_column_int64(guard.stmt, 7);
+            if (sqlite3_column_type(guard.stmt, 6) != SQLITE_NULL) {
+                rec.summary.expires_at = sqlite3_column_int64(guard.stmt, 6);
+            }
+            rec.summary.created_at = sqlite3_column_int64(guard.stmt, 7);
+            rec.summary.updated_at = sqlite3_column_int64(guard.stmt, 8);
             return common::Result<std::optional<NoteRecord>>::ok(std::move(rec));
         }
         if (rc == SQLITE_DONE) {
@@ -245,7 +255,8 @@ common::Result<std::vector<NoteSummary>> NoteRepository::list_by_owner(
         }
 
         static constexpr const char* kSql =
-            "SELECT note_id, owner_user_id, original_filename, file_size, created_at, updated_at "
+            "SELECT note_id, owner_user_id, original_filename, file_size, expires_at,"
+            "       created_at, updated_at "
             "FROM notes WHERE owner_user_id = ?1 ORDER BY created_at DESC, note_id ASC;";
 
         StmtGuard guard;
@@ -265,8 +276,11 @@ common::Result<std::vector<NoteSummary>> NoteRepository::list_by_owner(
                 s.owner_user_id = sqlite3_column_int64(guard.stmt, 1);
                 s.original_filename = read_text(guard.stmt, 2);
                 s.file_size = sqlite3_column_int64(guard.stmt, 3);
-                s.created_at = sqlite3_column_int64(guard.stmt, 4);
-                s.updated_at = sqlite3_column_int64(guard.stmt, 5);
+                if (sqlite3_column_type(guard.stmt, 4) != SQLITE_NULL) {
+                    s.expires_at = sqlite3_column_int64(guard.stmt, 4);
+                }
+                s.created_at = sqlite3_column_int64(guard.stmt, 5);
+                s.updated_at = sqlite3_column_int64(guard.stmt, 6);
                 items.push_back(std::move(s));
             } else if (rc == SQLITE_DONE) {
                 break;
@@ -340,6 +354,67 @@ common::Result<void> NoteRepository::delete_note(
         std::filesystem::remove(blob_path, ec);
     }
     return common::Result<void>::ok();
+}
+
+common::Result<std::size_t> NoteRepository::purge_expired_notes(std::int64_t now_utc) {
+    if (!db_) {
+        return common::Result<std::size_t>::fail(
+            common::ErrorCode::StorageError, "Database is not initialized");
+    }
+
+    std::vector<std::string> blob_paths_to_remove;
+    auto db_res = db_->with_connection([&](sqlite3* conn) -> common::Result<std::size_t> {
+        if (conn == nullptr) {
+            return common::Result<std::size_t>::fail(
+                common::ErrorCode::StorageError, "Database connection is closed");
+        }
+
+        static constexpr const char* kSelectSql =
+            "SELECT blob_path FROM notes WHERE expires_at IS NOT NULL AND expires_at <= ?1;";
+        {
+            StmtGuard sel_guard;
+            if (sqlite3_prepare_v2(conn, kSelectSql, -1, &sel_guard.stmt, nullptr) != SQLITE_OK) {
+                return common::Result<std::size_t>::fail(
+                    common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+            }
+            sqlite3_bind_int64(sel_guard.stmt, 1, now_utc);
+            while (sqlite3_step(sel_guard.stmt) == SQLITE_ROW) {
+                blob_paths_to_remove.push_back(read_text(sel_guard.stmt, 0));
+            }
+        }
+
+        if (blob_paths_to_remove.empty()) {
+            return common::Result<std::size_t>::ok(0);
+        }
+
+        static constexpr const char* kDeleteSql =
+            "DELETE FROM notes WHERE expires_at IS NOT NULL AND expires_at <= ?1;";
+        StmtGuard del_guard;
+        if (sqlite3_prepare_v2(conn, kDeleteSql, -1, &del_guard.stmt, nullptr) != SQLITE_OK) {
+            return common::Result<std::size_t>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+        sqlite3_bind_int64(del_guard.stmt, 1, now_utc);
+        if (sqlite3_step(del_guard.stmt) != SQLITE_DONE) {
+            return common::Result<std::size_t>::fail(
+                common::ErrorCode::StorageError, sqlite3_errmsg(conn));
+        }
+
+        return common::Result<std::size_t>::ok(blob_paths_to_remove.size());
+    });
+
+    if (!db_res) {
+        return db_res;
+    }
+
+    std::error_code ec;
+    for (const auto& path : blob_paths_to_remove) {
+        if (!path.empty() && std::filesystem::exists(path, ec)) {
+            std::filesystem::remove(path, ec);
+            ec.clear();
+        }
+    }
+    return db_res;
 }
 
 }  // namespace noteshare::notes

@@ -6,6 +6,7 @@
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
 
+#include "noteshare/common/encoding.hpp"
 #include "noteshare/crypto/key_manager.hpp"
 #include "noteshare/crypto/note_crypto.hpp"
 
@@ -190,6 +191,180 @@ common::Result<std::vector<std::uint8_t>> DhSessionEngine::unwrap_note_key_as_re
     }
 
     const std::string context = make_share_context(note_id, recipient_username);
+    auto note_key_res =
+        crypto::KeyManager::unwrap_key(bundle.wrapped_note_key, session_key_res.value(), context);
+    crypto::cleanse_bytes(session_key_res.value());
+    if (!note_key_res) {
+        return common::Result<std::vector<std::uint8_t>>::fail(
+            note_key_res.error().code, note_key_res.error().message);
+    }
+
+    if (note_key_res.value().size() != crypto::KeyManager::kKeyBytes) {
+        crypto::cleanse_bytes(note_key_res.value());
+        return common::Result<std::vector<std::uint8_t>>::fail(
+            common::ErrorCode::CryptoError, "Unwrapped shared note key has unexpected length");
+    }
+
+    return note_key_res;
+}
+
+std::string DhSessionEngine::make_mutual_share_context(
+    std::string_view note_id,
+    std::string_view sender_username,
+    std::string_view recipient_username,
+    const std::vector<std::uint8_t>& eph_public_key,
+    const std::vector<std::uint8_t>& sender_dh_public_key,
+    const std::vector<std::uint8_t>& recipient_dh_public_key) {
+    return "noteshare-v1:x25519-mutual:" + std::string(note_id) + ":" +
+           crypto::KeyManager::canonical_username(sender_username) + "->" +
+           crypto::KeyManager::canonical_username(recipient_username) + ":" +
+           common::hex_encode(eph_public_key) + ":" +
+           common::hex_encode(sender_dh_public_key) + ":" +
+           common::hex_encode(recipient_dh_public_key);
+}
+
+common::Result<WrappedShareKeyBundle> DhSessionEngine::wrap_note_key_mutual(
+    const std::vector<std::uint8_t>& note_key,
+    const std::vector<std::uint8_t>& sender_dh_private_key,
+    const std::vector<std::uint8_t>& sender_dh_public_key,
+    const std::vector<std::uint8_t>& recipient_dh_public_key,
+    std::string_view note_id,
+    std::string_view sender_username,
+    std::string_view recipient_username) {
+    if (note_key.size() != crypto::KeyManager::kKeyBytes ||
+        sender_dh_private_key.size() != kX25519KeyBytes ||
+        sender_dh_public_key.size() != kX25519KeyBytes ||
+        recipient_dh_public_key.size() != kX25519KeyBytes ||
+        note_id.empty() || sender_username.empty() || recipient_username.empty()) {
+        return common::Result<WrappedShareKeyBundle>::fail(
+            common::ErrorCode::InvalidInput, "Invalid parameters for mutual X25519 wrapping");
+    }
+
+    auto eph_res = crypto::KeyManager::generate_x25519_keypair();
+    if (!eph_res) {
+        return common::Result<WrappedShareKeyBundle>::fail(
+            eph_res.error().code, eph_res.error().message);
+    }
+
+    auto salt_res = crypto::AesGcmNoteCryptoEngine::random_bytes(kShareSaltBytes);
+    if (!salt_res) {
+        return common::Result<WrappedShareKeyBundle>::fail(
+            salt_res.error().code, salt_res.error().message);
+    }
+
+    auto dh_eph_res =
+        compute_x25519_shared_secret(eph_res.value().private_key, recipient_dh_public_key);
+    crypto::cleanse_bytes(eph_res.value().private_key);
+    if (!dh_eph_res) {
+        return common::Result<WrappedShareKeyBundle>::fail(
+            dh_eph_res.error().code, dh_eph_res.error().message);
+    }
+
+    auto dh_static_res =
+        compute_x25519_shared_secret(sender_dh_private_key, recipient_dh_public_key);
+    if (!dh_static_res) {
+        crypto::cleanse_bytes(dh_eph_res.value());
+        return common::Result<WrappedShareKeyBundle>::fail(
+            dh_static_res.error().code, dh_static_res.error().message);
+    }
+
+    std::vector<std::uint8_t> combined_ikm;
+    combined_ikm.reserve(kX25519KeyBytes * 2);
+    combined_ikm.insert(
+        combined_ikm.end(), dh_eph_res.value().begin(), dh_eph_res.value().end());
+    combined_ikm.insert(
+        combined_ikm.end(), dh_static_res.value().begin(), dh_static_res.value().end());
+    crypto::cleanse_bytes(dh_eph_res.value());
+    crypto::cleanse_bytes(dh_static_res.value());
+
+    const std::string context = make_mutual_share_context(
+        note_id,
+        sender_username,
+        recipient_username,
+        eph_res.value().public_key,
+        sender_dh_public_key,
+        recipient_dh_public_key);
+
+    auto session_key_res = crypto::KeyManager::hkdf_sha256(
+        combined_ikm, salt_res.value(), context, kSessionKeyBytes);
+    crypto::cleanse_bytes(combined_ikm);
+    if (!session_key_res) {
+        return common::Result<WrappedShareKeyBundle>::fail(
+            session_key_res.error().code, session_key_res.error().message);
+    }
+
+    auto wrapped_res = crypto::KeyManager::wrap_key(note_key, session_key_res.value(), context);
+    crypto::cleanse_bytes(session_key_res.value());
+    if (!wrapped_res) {
+        return common::Result<WrappedShareKeyBundle>::fail(
+            wrapped_res.error().code, wrapped_res.error().message);
+    }
+
+    WrappedShareKeyBundle bundle;
+    bundle.eph_public_key = std::move(eph_res.value().public_key);
+    bundle.share_salt = std::move(salt_res.value());
+    bundle.wrapped_note_key = std::move(wrapped_res.value());
+    return common::Result<WrappedShareKeyBundle>::ok(std::move(bundle));
+}
+
+common::Result<std::vector<std::uint8_t>> DhSessionEngine::unwrap_note_key_mutual(
+    const WrappedShareKeyBundle& bundle,
+    const std::vector<std::uint8_t>& sender_dh_public_key,
+    const std::vector<std::uint8_t>& recipient_dh_private_key,
+    const std::vector<std::uint8_t>& recipient_dh_public_key,
+    std::string_view note_id,
+    std::string_view sender_username,
+    std::string_view recipient_username) {
+    if (sender_dh_public_key.size() != kX25519KeyBytes ||
+        recipient_dh_private_key.size() != kX25519KeyBytes ||
+        recipient_dh_public_key.size() != kX25519KeyBytes ||
+        bundle.eph_public_key.size() != kX25519KeyBytes ||
+        bundle.share_salt.size() != kShareSaltBytes ||
+        note_id.empty() || sender_username.empty() || recipient_username.empty()) {
+        return common::Result<std::vector<std::uint8_t>>::fail(
+            common::ErrorCode::InvalidInput, "Malformed mutual X25519 share bundle or keys");
+    }
+
+    auto dh_eph_res =
+        compute_x25519_shared_secret(recipient_dh_private_key, bundle.eph_public_key);
+    if (!dh_eph_res) {
+        return common::Result<std::vector<std::uint8_t>>::fail(
+            dh_eph_res.error().code, dh_eph_res.error().message);
+    }
+
+    auto dh_static_res =
+        compute_x25519_shared_secret(recipient_dh_private_key, sender_dh_public_key);
+    if (!dh_static_res) {
+        crypto::cleanse_bytes(dh_eph_res.value());
+        return common::Result<std::vector<std::uint8_t>>::fail(
+            dh_static_res.error().code, dh_static_res.error().message);
+    }
+
+    std::vector<std::uint8_t> combined_ikm;
+    combined_ikm.reserve(kX25519KeyBytes * 2);
+    combined_ikm.insert(
+        combined_ikm.end(), dh_eph_res.value().begin(), dh_eph_res.value().end());
+    combined_ikm.insert(
+        combined_ikm.end(), dh_static_res.value().begin(), dh_static_res.value().end());
+    crypto::cleanse_bytes(dh_eph_res.value());
+    crypto::cleanse_bytes(dh_static_res.value());
+
+    const std::string context = make_mutual_share_context(
+        note_id,
+        sender_username,
+        recipient_username,
+        bundle.eph_public_key,
+        sender_dh_public_key,
+        recipient_dh_public_key);
+
+    auto session_key_res = crypto::KeyManager::hkdf_sha256(
+        combined_ikm, bundle.share_salt, context, kSessionKeyBytes);
+    crypto::cleanse_bytes(combined_ikm);
+    if (!session_key_res) {
+        return common::Result<std::vector<std::uint8_t>>::fail(
+            session_key_res.error().code, session_key_res.error().message);
+    }
+
     auto note_key_res =
         crypto::KeyManager::unwrap_key(bundle.wrapped_note_key, session_key_res.value(), context);
     crypto::cleanse_bytes(session_key_res.value());

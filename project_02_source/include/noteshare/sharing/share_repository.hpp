@@ -15,6 +15,7 @@ namespace noteshare::sharing {
 struct ShareListRow {
     ShareLinkMetadata link;
     std::string original_filename;
+    std::string owner_username;
     std::string recipient_username;
 };
 
@@ -27,6 +28,8 @@ public:
     common::Result<std::optional<ShareLinkMetadata>> find_by_id(const std::string& share_id);
 
     common::Result<std::vector<ShareListRow>> list_by_owner(std::int64_t owner_user_id);
+
+    common::Result<std::vector<ShareListRow>> list_by_recipient(std::int64_t recipient_user_id);
 
     common::Result<std::int64_t> revoke_share(
         const std::string& share_id,

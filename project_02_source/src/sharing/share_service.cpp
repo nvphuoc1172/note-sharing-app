@@ -101,6 +101,8 @@ common::Result<ShareSummary> ShareService::create_share(
             "max_uses must be a positive integer when specified");
     }
 
+    (void)note_repo_->purge_expired_notes(now);
+
     auto note_res = note_repo_->find_by_id(input.note_id);
     if (!note_res) {
         return common::Result<ShareSummary>::fail(
@@ -167,6 +169,7 @@ common::Result<ShareSummary> ShareService::create_share(
     summary.note_id = note.summary.note_id;
     summary.original_filename = note.summary.original_filename;
     summary.owner_user_id = actor.user_id;
+    summary.owner_username = actor.username;
     summary.recipient_user_id = recipient.user_id;
     summary.recipient_username = recipient.username;
     summary.expires_at = input.expires_at;
@@ -180,10 +183,13 @@ common::Result<ShareSummary> ShareService::create_share(
 
 common::Result<std::vector<ShareSummary>> ShareService::list_shares(
     const auth::AuthenticatedPrincipal& actor) {
-    if (!share_repo_) {
+    if (!share_repo_ || !note_repo_) {
         return common::Result<std::vector<ShareSummary>>::fail(
-            common::ErrorCode::InternalError, "Share repository is not configured");
+            common::ErrorCode::InternalError, "ShareService dependencies are not configured");
     }
+
+    const std::int64_t now = clock_->now_unix_seconds();
+    (void)note_repo_->purge_expired_notes(now);
 
     auto rows_res = share_repo_->list_by_owner(actor.user_id);
     if (!rows_res) {
@@ -191,7 +197,6 @@ common::Result<std::vector<ShareSummary>> ShareService::list_shares(
             rows_res.error().code, rows_res.error().message);
     }
 
-    const std::int64_t now = clock_->now_unix_seconds();
     std::vector<ShareSummary> out;
     out.reserve(rows_res.value().size());
     for (const auto& row : rows_res.value()) {
@@ -202,6 +207,47 @@ common::Result<std::vector<ShareSummary>> ShareService::list_shares(
         s.note_id = row.link.note_id;
         s.original_filename = row.original_filename;
         s.owner_user_id = row.link.owner_user_id;
+        s.owner_username = row.owner_username;
+        s.recipient_user_id = row.link.recipient_user_id;
+        s.recipient_username = row.recipient_username;
+        s.expires_at = row.link.expires_at;
+        s.revoked_at = row.link.revoked_at;
+        s.max_uses = row.link.max_uses;
+        s.access_count = row.link.access_count;
+        s.created_at = row.link.created_at;
+        s.status = compute_status(row.link, now);
+        out.push_back(std::move(s));
+    }
+    return common::Result<std::vector<ShareSummary>>::ok(std::move(out));
+}
+
+common::Result<std::vector<ShareSummary>> ShareService::list_received_shares(
+    const auth::AuthenticatedPrincipal& actor) {
+    if (!share_repo_ || !note_repo_) {
+        return common::Result<std::vector<ShareSummary>>::fail(
+            common::ErrorCode::InternalError, "ShareService dependencies are not configured");
+    }
+
+    const std::int64_t now = clock_->now_unix_seconds();
+    (void)note_repo_->purge_expired_notes(now);
+
+    auto rows_res = share_repo_->list_by_recipient(actor.user_id);
+    if (!rows_res) {
+        return common::Result<std::vector<ShareSummary>>::fail(
+            rows_res.error().code, rows_res.error().message);
+    }
+
+    std::vector<ShareSummary> out;
+    out.reserve(rows_res.value().size());
+    for (const auto& row : rows_res.value()) {
+        ShareSummary s;
+        s.share_id = row.link.share_id;
+        s.share_path =
+            std::string(common::protocol::kSharesEndpointPrefix) + "/" + row.link.share_id;
+        s.note_id = row.link.note_id;
+        s.original_filename = row.original_filename;
+        s.owner_user_id = row.link.owner_user_id;
+        s.owner_username = row.owner_username;
         s.recipient_user_id = row.link.recipient_user_id;
         s.recipient_username = row.recipient_username;
         s.expires_at = row.link.expires_at;
@@ -228,6 +274,9 @@ common::Result<ShareAccessPayload> ShareService::open_share(
             common::ErrorCode::InvalidInput, "Malformed share_id");
     }
 
+    const std::int64_t now = clock_->now_unix_seconds();
+    (void)note_repo_->purge_expired_notes(now);
+
     auto share_res = share_repo_->find_by_id(share_id);
     if (!share_res) {
         return common::Result<ShareAccessPayload>::fail(
@@ -239,7 +288,6 @@ common::Result<ShareAccessPayload> ShareService::open_share(
     }
 
     const auto& link = share_res.value().value();
-    const std::int64_t now = clock_->now_unix_seconds();
 
     // Enforce designated recipient first so unauthorized users cannot probe link status.
     if (actor.user_id != link.recipient_user_id) {
@@ -283,12 +331,7 @@ common::Result<ShareAccessPayload> ShareService::open_share(
     }
     const auto& note = note_res.value().value();
 
-    auto blob_res = note_repo_->read_blob(note.blob_path);
-    if (!blob_res) {
-        return common::Result<ShareAccessPayload>::fail(
-            blob_res.error().code, blob_res.error().message);
-    }
-
+    // Atomically consume share slot BEFORE reading multi-megabyte blob from disk.
     auto consume_res = share_repo_->consume_share_access(link.share_id, now);
     if (!consume_res) {
         return common::Result<ShareAccessPayload>::fail(
@@ -300,6 +343,12 @@ common::Result<ShareAccessPayload> ShareService::open_share(
         return common::Result<ShareAccessPayload>::fail(
             common::ErrorCode::LinkExpired,
             "Share link has expired, been revoked, or reached its maximum access count");
+    }
+
+    auto blob_res = note_repo_->read_blob(note.blob_path);
+    if (!blob_res) {
+        return common::Result<ShareAccessPayload>::fail(
+            blob_res.error().code, blob_res.error().message);
     }
     (void)share_repo_->record_access_log(
         link.share_id, actor.user_id, actor.username, "granted", now);

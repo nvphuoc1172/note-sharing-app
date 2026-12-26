@@ -9,8 +9,9 @@ Thư mục này chứa toàn bộ bộ kiểm thử tự động (unit & integra
 - `test_framework.hpp`: Bộ khung chạy test C++17 độc lập (`TEST_CASE`, `REQUIRE_TRUE`, `REQUIRE_FALSE`, `REQUIRE_EQ`, `REQUIRE_NE`), xuất kết quả từng ca kiểm thử và mã thoát chuẩn cho CTest.
 - `auth_unit_tests.cpp` (**15 ca**): Kiểm thử Base64URL/Hex, băm mật khẩu (`PBKDF2-HMAC-SHA256` + salt + server pepper), vòng đời JWT (`HS256`), chống tấn công `alg: none`, thu hồi phiên, kiểm tra chủ sở hữu (`AccessControl`), và giới hạn đăng nhập sai (khóa tạm 60s sau 5 lần sai/300s).
 - `auth_integration_tests.cpp` (**6 ca**): Kiểm thử tích hợp Client–Server AUTH qua HTTP loopback, cô lập profile session và bền vững tài khoản/token thu hồi qua restart.
-- `crypto_unit_tests.cpp` (**12 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + `HKDF-SHA256`, từ chối khóa yếu toàn 0, từ chối sai người nhận/metadata, và tính/xác minh SHA-256 fingerprint khóa công khai `X25519`.
-- `e2e_integration_tests.cpp` (**13 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart và tranh chấp đồng thời), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), nhật ký truy cập link `share_access_logs` chỉ chủ sở hữu xem được (`GET /api/v1/shares/<share_id>/logs`), chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
+- `crypto_unit_tests.cpp` (**14 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), chặn số vòng KDF vượt biên `[10000, 2000000]` chống DoS phía client, bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + Mutual `X25519` DH xác thực người gửi, từ chối khóa yếu toàn 0, từ chối sai người nhận/metadata, và tính/xác minh SHA-256 fingerprint khóa công khai `X25519`.
+- `e2e_integration_tests.cpp` (**16 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart và tranh chấp đồng thời 12 luồng), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), nhật ký truy cập link `share_access_logs` chỉ chủ sở hữu xem được (`GET /api/v1/shares/<share_id>/logs`), tự hủy vật lý ghi chú hết hạn `--ttl` (xóa cả dòng SQLite và file `.bin`), hộp thư liên kết nhận được (`GET /api/v1/shares/received`), tương thích hai chiều giữa truyền tải nhị phân `application/octet-stream` và JSON+Base64URL kèm kiểm tra kích thước chặt chẽ + endpoint `/notes/<id>/key`, chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
+- `perf_benchmark.cpp` (**1 suite đo thực nghiệm**): Đo thông lượng mã hóa/giải mã `AES-256-GCM` trên tệp 1 MiB, độ trễ trao đổi khóa `X25519 + HKDF-SHA256 + AES-GCM`, mức giảm dung lượng truyền và độ trễ của `application/octet-stream` so với JSON+Base64URL, và mức tiết kiệm băng thông của `GET /api/v1/notes/<id>/key` khi chia sẻ ghi chú.
 
 ---
 
@@ -32,9 +33,9 @@ Môi trường đã chạy xác minh thực tế:
 
 ---
 
-## 3. Kết quả kiểm thử đã xác minh (**46/46 PASS — 4/4 CTest suites**)
+## 3. Kết quả kiểm thử đã xác minh (**51/51 ca + `perf_benchmark` PASS — 5/5 CTest suites**)
 
-Lần xác minh gần nhất ngày **22/12/2026** tại commit `f8ed6fa` trên Windows x64 MSYS2 UCRT64 (`g++ 16.2.0`, CMake `4.5.2`, Ninja `1.13.2`, OpenSSL `4.1.1`, build Release 0 cảnh báo): **4/4 suite, 46/46 ca PASS (5.13s)**.
+Lần xác minh gần nhất ngày **26/12/2026** trên Windows x64 MSYS2 UCRT64 (`g++ 16.2.0`, CMake `4.5.1`, Ninja `1.13.2`, OpenSSL `4.1.1`, build Release 0 cảnh báo): **5/5 suite, 51/51 ca kiểm thử + `perf_benchmark` PASS (5.70s)**.
 
 1. **`auth_unit_tests` (15/15 PASS — 0.26s):**
    - `base64url_and_hex_roundtrip_preserves_bytes`
@@ -61,7 +62,7 @@ Lần xác minh gần nhất ngày **22/12/2026** tại commit `f8ed6fa` trên W
    - `session_store_isolates_multiple_cli_profiles_on_same_machine`
    - `server_restart_preserves_registered_users_and_revoked_tokens`
 
-3. **`crypto_unit_tests` (12/12 PASS — 0.11s):**
+3. **`crypto_unit_tests` (14/14 PASS — 0.14s):**
    - `aes_gcm_roundtrip_preserves_text_binary_and_empty_payloads`
    - `nsec_binary_blob_pack_and_unpack_validates_magic_and_version`
    - `aes_gcm_rejects_tampered_ciphertext_tag_nonce_and_aad`
@@ -74,8 +75,10 @@ Lần xác minh gần nhất ngày **22/12/2026** tại commit `f8ed6fa` trên W
    - `dh_share_unwrap_rejects_wrong_recipient_or_tampered_metadata`
    - `x25519_public_key_fingerprint_is_deterministic_and_verifies_normalized_formats`
    - `x25519_public_key_fingerprint_rejects_invalid_key_length`
+   - `kdf_iterations_out_of_bounds_is_rejected_to_prevent_client_dos`
+   - `mutual_x25519_dh_authenticates_sender_and_rejects_impersonation`
 
-4. **`e2e_integration_tests` (13/13 PASS — 4.04s):**
+4. **`e2e_integration_tests` (16/16 PASS — 3.01s):**
    - `e2e_personal_encrypted_note_upload_list_download_and_zero_knowledge_disk_check`
    - `e2e_wrong_password_cannot_unwrap_note_and_leaves_no_corrupt_output_file`
    - `e2e_cross_user_note_download_and_delete_are_forbidden`
@@ -89,3 +92,12 @@ Lần xác minh gần nhất ngày **22/12/2026** tại commit `f8ed6fa` trên W
    - `e2e_concurrent_share_access_never_exceeds_max_uses`
    - `e2e_purge_expired_shares_removes_only_inactive_links_of_owner`
    - `e2e_share_audit_log_records_granted_and_denied_attempts_for_owner_only`
+   - `e2e_self_destructing_note_ttl_automatically_purges_sql_and_disk_blob`
+   - `e2e_received_shares_lists_incoming_links_for_designated_recipient`
+   - `e2e_binary_vs_json_transport_and_key_only_endpoint_interoperate_and_validate_size`
+
+5. **`perf_benchmark` (PASS — 1.66s, tệp thử nghiệm 1 MiB):**
+   - Thông lượng `AES-256-GCM`: mã hóa `1180.11 MiB/s`, giải mã `1250.93 MiB/s`.
+   - Thỏa thuận khóa `X25519 + HKDF-SHA256 + AES-GCM` (gồm bọc & mở khóa): `0.36 ms/lượt`.
+   - Truyền tải nhị phân `application/octet-stream` so với `JSON + Base64URL` (1 MiB upload + download): `1,048,609 B` so với `1,398,367 B` (**giảm `-25.01%` dung lượng trên đường truyền**), độ trễ `36.12 ms` so với `122.13 ms` (**giảm `-70.42%` thời gian vòng lặp**).
+   - Endpoint `GET /api/v1/notes/<id>/key` so với tải toàn bộ ghi chú khi tạo link chia sẻ (1 MiB): `309 B` so với `1,398,475 B` (**giảm `-99.9779%` băng thông**).

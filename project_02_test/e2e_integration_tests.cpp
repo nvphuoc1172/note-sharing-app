@@ -749,6 +749,126 @@ TEST_CASE(e2e_share_audit_log_records_granted_and_denied_attempts_for_owner_only
     srv_res.value()->stop();
 }
 
+TEST_CASE(e2e_self_destructing_note_ttl_automatically_purges_sql_and_disk_blob) {
+    TempDirGuard tmp("auto_purge_ttl");
+    auto clock = std::make_shared<ManualClock>(1765020000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+
+    const std::vector<std::uint8_t> pt = {'e', 'p', 'h', 'e', 'm', 'e', 'r', 'a', 'l'};
+    auto uploaded = cli.upload_note_bytes(alice, "AlicePass_2026!", "temp.txt", pt, 60);
+    REQUIRE_TRUE(uploaded.is_ok());
+    REQUIRE_TRUE(uploaded.value().expires_at.has_value());
+
+    const std::filesystem::path blob_file =
+        tmp.dir / "blobs" / (uploaded.value().note_id + ".bin");
+    REQUIRE_TRUE(std::filesystem::exists(blob_file));
+
+    auto shared =
+        cli.share_note(alice, "AlicePass_2026!", uploaded.value().note_id, "bob", 300).value();
+
+    clock->advance(59);
+    REQUIRE_TRUE(
+        cli.download_note_bytes(alice, "AlicePass_2026!", uploaded.value().note_id).is_ok());
+
+    // At TTL boundary (now == note.expires_at): server purges SQLite row AND disk .bin file
+    clock->advance(1);
+    auto dl_after = cli.download_note_bytes(alice, "AlicePass_2026!", uploaded.value().note_id);
+    REQUIRE_FALSE(dl_after.is_ok());
+    REQUIRE_EQ(dl_after.error().code, common::ErrorCode::NotFound);
+    REQUIRE_FALSE(std::filesystem::exists(blob_file));
+
+    auto share_after = cli.open_shared_note_bytes(bob, "BobPass_2026!", shared.share_url);
+    REQUIRE_FALSE(share_after.is_ok());
+    REQUIRE_EQ(share_after.error().code, common::ErrorCode::NotFound);
+
+    srv_res.value()->stop();
+}
+
+TEST_CASE(e2e_received_shares_lists_incoming_links_for_designated_recipient) {
+    TempDirGuard tmp("received_shares");
+    auto clock = std::make_shared<ManualClock>(1765025000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("charlie", "CharliePass_2026!").is_ok());
+
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+    auto charlie = cli.login_account("charlie", "CharliePass_2026!").value();
+
+    const std::vector<std::uint8_t> pt = {'i', 'n', 'b', 'o', 'x'};
+    auto note = cli.upload_note_bytes(alice, "AlicePass_2026!", "inbox.txt", pt).value();
+    auto shared = cli.share_note(alice, "AlicePass_2026!", note.note_id, "bob", 300, 2).value();
+
+    auto bob_received = cli.api().list_received_shares(bob.access_token);
+    REQUIRE_TRUE(bob_received.is_ok());
+    REQUIRE_EQ(bob_received.value().size(), std::size_t{1});
+    REQUIRE_EQ(bob_received.value()[0].share_id, shared.summary.share_id);
+    REQUIRE_EQ(bob_received.value()[0].owner_username, std::string("alice"));
+    REQUIRE_EQ(bob_received.value()[0].original_filename, std::string("inbox.txt"));
+
+    auto charlie_received = cli.api().list_received_shares(charlie.access_token);
+    REQUIRE_TRUE(charlie_received.is_ok());
+    REQUIRE_EQ(charlie_received.value().size(), std::size_t{0});
+
+    srv_res.value()->stop();
+}
+
+TEST_CASE(e2e_binary_vs_json_transport_and_key_only_endpoint_interoperate_and_validate_size) {
+    TempDirGuard tmp("transport_interop");
+    auto clock = std::make_shared<ManualClock>(1765030000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+
+    std::vector<std::uint8_t> large_pt(128 * 1024);
+    for (std::size_t i = 0; i < large_pt.size(); ++i) {
+        large_pt[i] = static_cast<std::uint8_t>((i * 131 + 17) & 0xFF);
+    }
+
+    auto up = cli.upload_note_bytes(alice, "AlicePass_2026!", "large.bin", large_pt).value();
+    auto dl_bin = cli.api().download_note(alice.access_token, up.note_id);
+    auto dl_json = cli.api().download_note_json(alice.access_token, up.note_id);
+    REQUIRE_TRUE(dl_bin.is_ok());
+    REQUIRE_TRUE(dl_json.is_ok());
+    REQUIRE_EQ(dl_bin.value().encrypted_blob, dl_json.value().encrypted_blob);
+    REQUIRE_EQ(dl_bin.value().owner_wrapped_key, dl_json.value().owner_wrapped_key);
+
+    auto key_only = cli.api().get_note_key(alice.access_token, up.note_id);
+    REQUIRE_TRUE(key_only.is_ok());
+    REQUIRE_EQ(key_only.value().owner_wrapped_key, dl_bin.value().owner_wrapped_key);
+
+    // Mismatched declared file_size is rejected by server integrity check
+    notes::UploadNoteInput bad_size_input;
+    bad_size_input.note_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    bad_size_input.original_filename = "bad.bin";
+    bad_size_input.file_size = 999999;
+    bad_size_input.owner_wrapped_key = dl_bin.value().owner_wrapped_key;
+    bad_size_input.encrypted_blob = dl_bin.value().encrypted_blob;
+    auto bad_up = cli.api().upload_note(alice.access_token, bad_size_input);
+    REQUIRE_FALSE(bad_up.is_ok());
+    REQUIRE_EQ(bad_up.error().code, common::ErrorCode::InvalidInput);
+
+    srv_res.value()->stop();
+}
+
 int main() {
     return noteshare::testing::run_all_tests("e2e_integration_tests");
 }

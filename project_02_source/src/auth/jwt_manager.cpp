@@ -26,6 +26,12 @@ JwtManager::JwtManager(
       default_ttl_seconds_(default_ttl_seconds),
       clock_(clock ? std::move(clock) : common::default_system_clock()) {}
 
+JwtManager::~JwtManager() {
+    if (!signing_secret_.empty()) {
+        OPENSSL_cleanse(signing_secret_.data(), signing_secret_.size());
+    }
+}
+
 common::Result<std::string> JwtManager::compute_hmac_sha256_raw(
     std::string_view signing_input) const {
     if (signing_secret_.size() < kMinSecretBytes) {

@@ -43,6 +43,7 @@ struct ShareSummary {
     std::string note_id;
     std::string original_filename;
     std::int64_t owner_user_id = 0;
+    std::string owner_username;
     std::int64_t recipient_user_id = 0;
     std::string recipient_username;
     std::int64_t expires_at = 0;
