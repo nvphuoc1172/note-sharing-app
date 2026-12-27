@@ -3,6 +3,8 @@
 #include <fstream>
 #include <utility>
 
+#include "noteshare/crypto/note_crypto.hpp"
+
 namespace noteshare::notes {
 
 namespace {
@@ -34,12 +36,21 @@ std::vector<std::uint8_t> read_blob_col(sqlite3_stmt* stmt, int col) {
     return std::vector<std::uint8_t>(ptr, ptr + len);
 }
 
-common::Result<void> write_blob_atomic(
-    const std::filesystem::path& target_path,
+// Removes a staged upload on every early return; harmless once it has been renamed away.
+struct StagedFileGuard {
+    std::filesystem::path path;
+    ~StagedFileGuard() {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+    }
+};
+
+common::Result<void> write_staged_blob(
+    const std::filesystem::path& staged_path,
     const std::vector<std::uint8_t>& data) {
     std::error_code ec;
-    if (target_path.has_parent_path() && !target_path.parent_path().empty()) {
-        std::filesystem::create_directories(target_path.parent_path(), ec);
+    if (staged_path.has_parent_path() && !staged_path.parent_path().empty()) {
+        std::filesystem::create_directories(staged_path.parent_path(), ec);
         if (ec) {
             return common::Result<void>::fail(
                 common::ErrorCode::StorageError,
@@ -47,38 +58,20 @@ common::Result<void> write_blob_atomic(
         }
     }
 
-    const std::filesystem::path tmp_path = target_path.string() + ".tmp";
-    {
-        std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
-        if (!out) {
-            return common::Result<void>::fail(
-                common::ErrorCode::StorageError,
-                "Failed to open temporary blob file for writing");
-        }
-        if (!data.empty()) {
-            out.write(
-                reinterpret_cast<const char*>(data.data()),
-                static_cast<std::streamsize>(data.size()));
-        }
-        out.flush();
-        if (!out) {
-            return common::Result<void>::fail(
-                common::ErrorCode::StorageError, "Failed to write encrypted blob to disk");
-        }
-    }
-
-    if (std::filesystem::exists(target_path, ec)) {
-        std::filesystem::remove(target_path, ec);
-        ec.clear();
-    }
-
-    std::filesystem::rename(tmp_path, target_path, ec);
-    if (ec) {
-        std::error_code cleanup_ec;
-        std::filesystem::remove(tmp_path, cleanup_ec);
+    std::ofstream out(staged_path, std::ios::binary | std::ios::trunc);
+    if (!out) {
         return common::Result<void>::fail(
-            common::ErrorCode::StorageError,
-            "Failed to finalize encrypted blob file: " + ec.message());
+            common::ErrorCode::StorageError, "Failed to open temporary blob file for writing");
+    }
+    if (!data.empty()) {
+        out.write(
+            reinterpret_cast<const char*>(data.data()),
+            static_cast<std::streamsize>(data.size()));
+    }
+    out.close();
+    if (!out) {
+        return common::Result<void>::fail(
+            common::ErrorCode::StorageError, "Failed to write encrypted blob to disk");
     }
     return common::Result<void>::ok();
 }
@@ -105,14 +98,24 @@ common::Result<NoteRecord> NoteRepository::create_note(
     }
 
     const std::filesystem::path blob_file = blobs_dir_ / (note_id + ".bin");
-    auto write_res = write_blob_atomic(blob_file, encrypted_blob);
+
+    // note_id is chosen by the client, so it may collide with another user's note. Stage the
+    // upload under a random name and only publish it once the INSERT has claimed the note_id.
+    auto suffix_res = crypto::AesGcmNoteCryptoEngine::generate_note_id();
+    if (!suffix_res) {
+        return common::Result<NoteRecord>::fail(
+            suffix_res.error().code, suffix_res.error().message);
+    }
+    const StagedFileGuard staged{
+        blobs_dir_ / (note_id + "." + suffix_res.value() + ".tmp")};
+    auto write_res = write_staged_blob(staged.path, encrypted_blob);
     if (!write_res) {
         return common::Result<NoteRecord>::fail(
             write_res.error().code, write_res.error().message);
     }
 
     const std::string stored_path = blob_file.generic_string();
-    auto db_res = db_->with_connection([&](sqlite3* conn) -> common::Result<NoteRecord> {
+    return db_->with_connection([&](sqlite3* conn) -> common::Result<NoteRecord> {
         if (conn == nullptr) {
             return common::Result<NoteRecord>::fail(
                 common::ErrorCode::StorageError, "Database connection is closed");
@@ -170,6 +173,23 @@ common::Result<NoteRecord> NoteRepository::create_note(
                 common::ErrorCode::StorageError, sqlite3_errmsg(conn));
         }
 
+        // Still holding the connection lock: no reader can see the row before its blob exists.
+        std::error_code ec;
+        std::filesystem::rename(staged.path, blob_file, ec);
+        if (ec) {
+            StmtGuard undo;
+            if (sqlite3_prepare_v2(
+                    conn, "DELETE FROM notes WHERE note_id = ?1;", -1, &undo.stmt, nullptr) ==
+                SQLITE_OK) {
+                sqlite3_bind_text(
+                    undo.stmt, 1, note_id.c_str(), static_cast<int>(note_id.size()), SQLITE_STATIC);
+                sqlite3_step(undo.stmt);
+            }
+            return common::Result<NoteRecord>::fail(
+                common::ErrorCode::StorageError,
+                "Failed to finalize encrypted blob file: " + ec.message());
+        }
+
         NoteRecord rec;
         rec.summary.note_id = note_id;
         rec.summary.owner_user_id = owner_user_id;
@@ -182,12 +202,6 @@ common::Result<NoteRecord> NoteRepository::create_note(
         rec.owner_wrapped_key = owner_wrapped_key;
         return common::Result<NoteRecord>::ok(std::move(rec));
     });
-
-    if (!db_res) {
-        std::error_code cleanup_ec;
-        std::filesystem::remove(blob_file, cleanup_ec);
-    }
-    return db_res;
 }
 
 common::Result<std::optional<NoteRecord>> NoteRepository::find_by_id(

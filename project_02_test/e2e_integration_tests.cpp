@@ -869,6 +869,51 @@ TEST_CASE(e2e_binary_vs_json_transport_and_key_only_endpoint_interoperate_and_va
     srv_res.value()->stop();
 }
 
+TEST_CASE(e2e_upload_with_existing_note_id_is_rejected_and_preserves_original_blob) {
+    TempDirGuard tmp("duplicate_note_id");
+    auto clock = std::make_shared<ManualClock>(1765040000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+
+    const std::vector<std::uint8_t> alice_pt = {'a', 'l', 'i', 'c', 'e'};
+    const std::vector<std::uint8_t> bob_pt = {'b', 'o', 'b'};
+    auto alice_note = cli.upload_note_bytes(alice, "AlicePass_2026!", "a.txt", alice_pt).value();
+    auto bob_note = cli.upload_note_bytes(bob, "BobPass_2026!", "b.txt", bob_pt).value();
+    const auto bob_data = cli.api().download_note(bob.access_token, bob_note.note_id).value();
+
+    // A share recipient legitimately learns note_id, so it must not work as a write handle.
+    notes::UploadNoteInput hostile;
+    hostile.note_id = alice_note.note_id;
+    hostile.original_filename = "hostile.txt";
+    hostile.file_size = bob_data.summary.file_size;
+    hostile.owner_wrapped_key = bob_data.owner_wrapped_key;
+    hostile.encrypted_blob = bob_data.encrypted_blob;
+    auto dup = cli.api().upload_note(bob.access_token, hostile);
+    REQUIRE_FALSE(dup.is_ok());
+    REQUIRE_EQ(dup.error().code, common::ErrorCode::AlreadyExists);
+
+    auto still_there = cli.download_note_bytes(alice, "AlicePass_2026!", alice_note.note_id);
+    REQUIRE_TRUE(still_there.is_ok());
+    REQUIRE_EQ(still_there.value().plaintext, alice_pt);
+
+    // Exactly the two accepted blobs remain: no leftover temporary file.
+    std::size_t files = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(tmp.dir / "blobs")) {
+        REQUIRE_EQ(entry.path().extension().string(), std::string(".bin"));
+        ++files;
+    }
+    REQUIRE_EQ(files, std::size_t{2});
+
+    srv_res.value()->stop();
+}
+
 int main() {
     return noteshare::testing::run_all_tests("e2e_integration_tests");
 }
