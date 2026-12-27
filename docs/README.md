@@ -78,6 +78,7 @@ Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực 
 - `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
 - `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client & giới hạn KDF chống DoS, X25519 ephemeral + Mutual X25519 DH và SHA-256 fingerprint khóa công khai (14 test cases).
 - `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, tự hủy ghi chú theo TTL, truyền tải nhị phân vs JSON + endpoint `/key`, chia sẻ DH, hộp thư `received`, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link, nhật ký truy cập link (`share-logs`) và khởi động lại server (20 test cases).
+- `build/cli_integration_tests.exe`: Bộ kiểm thử chạy `note_cli` thật qua dòng lệnh với tên file và mật khẩu tiếng Việt (2 test cases).
 - `build/perf_benchmark.exe`: Chương trình đo thực nghiệm thông lượng `AES-256-GCM`, độ trễ `X25519 + HKDF`, mức giảm băng thông/độ trễ của truyền tải nhị phân `application/octet-stream` so với JSON+Base64URL và endpoint `/notes/<id>/key`.
 
 ---

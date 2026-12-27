@@ -11,6 +11,7 @@ Thư mục này chứa toàn bộ bộ kiểm thử tự động (unit & integra
 - `auth_integration_tests.cpp` (**6 ca**): Kiểm thử tích hợp Client–Server AUTH qua HTTP loopback, cô lập profile session và bền vững tài khoản/token thu hồi qua restart.
 - `crypto_unit_tests.cpp` (**14 ca**): Kiểm thử `AES-256-GCM` (văn bản, nhị phân, file 0 byte), định dạng nhị phân `NSEC` v1, phát hiện sửa đổi ciphertext/tag/nonce/AAD, từ chối sai khóa, tách khóa client `PBKDF2 + HKDF` (`master_key` vs `auth_password`), chặn số vòng KDF vượt biên `[10000, 2000000]` chống DoS phía client, bọc/mở `note_key` và `dh_private_key`, trao đổi khóa `X25519` ephemeral DH + Mutual `X25519` DH xác thực người gửi, từ chối khóa yếu toàn 0, từ chối sai người nhận/metadata, và tính/xác minh SHA-256 fingerprint khóa công khai `X25519`.
 - `e2e_integration_tests.cpp` (**20 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart và tranh chấp đồng thời 12 luồng), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), nhật ký truy cập link `share_access_logs` chỉ chủ sở hữu xem được (`GET /api/v1/shares/<share_id>/logs`), tự hủy vật lý ghi chú hết hạn `--ttl` (xóa cả dòng SQLite và file `.bin`), hộp thư liên kết nhận được (`GET /api/v1/shares/received`), tương thích hai chiều giữa truyền tải nhị phân `application/octet-stream` và JSON+Base64URL kèm kiểm tra kích thước chặt chẽ + endpoint `/notes/<id>/key`, chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, từ chối upload trùng `note_id` mà không đụng tới bản mã gốc, không gửi token tới server lạ ghi trong URL chia sẻ, từ chối tên file không phải UTF-8, từ chối bí mật mẫu công khai khi chưa cho phép hoặc khi nghe ngoài loopback, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
+- `cli_integration_tests.cpp` (**2 ca**): Chạy chương trình `note_cli` thật qua dòng lệnh: upload, list, download file có tên tiếng Việt; file không tồn tại báo lỗi bình thường; mật khẩu có dấu đọc giống nhau từ `--password` và biến `NOTESHARE_PASSWORD`.
 - `perf_benchmark.cpp` (**1 suite đo thực nghiệm**): Đo thông lượng mã hóa/giải mã `AES-256-GCM` trên tệp 1 MiB, độ trễ trao đổi khóa `X25519 + HKDF-SHA256 + AES-GCM`, mức giảm dung lượng truyền và độ trễ của `application/octet-stream` so với JSON+Base64URL, và mức tiết kiệm băng thông của `GET /api/v1/notes/<id>/key` khi chia sẻ ghi chú.
 
 ---
@@ -33,15 +34,17 @@ Môi trường đã chạy xác minh thực tế:
 
 ---
 
-## 3. Kết quả sau bản sửa bảo mật ngày 27/12/2026 (**56/56 ca + `perf_benchmark` PASS**)
+## 3. Kết quả sau bản sửa bảo mật ngày 27/12/2026 (**58/58 ca + `perf_benchmark` PASS — 6/6 CTest suites**)
 
-Chạy trên Linux (Alpine, `g++ 15.2.0`, CMake `4.1.3`, OpenSSL `3.5.10`, build Release 0 cảnh báo). **Chưa chạy lại trên Windows MSYS2 UCRT64.** Năm ca mới:
+Chạy trên Windows x64 MSYS2 UCRT64 (`g++ 16.2.0`, CMake `4.5.2`, Ninja `1.13.2`, OpenSSL `4.1.1`, build Release 0 cảnh báo). Bảy ca mới:
 
 - `utf8_validation_accepts_vietnamese_and_rejects_malformed_sequences`
 - `e2e_upload_with_existing_note_id_is_rejected_and_preserves_original_blob`
 - `e2e_open_share_url_on_foreign_server_never_sends_session_token`
 - `e2e_non_utf8_filename_is_rejected_and_never_breaks_listings`
 - `server_refuses_public_dev_secrets_without_opt_in_or_off_loopback`
+- `cli_uploads_lists_and_downloads_vietnamese_file_names`
+- `cli_reads_the_same_non_ascii_password_from_argument_and_environment`
 
 ---
 

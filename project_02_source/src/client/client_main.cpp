@@ -1,4 +1,5 @@
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -7,6 +8,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #else
 #include <termios.h>
 #include <unistd.h>
@@ -62,6 +64,51 @@ void print_error(const noteshare::common::Error& err) {
               << ") " << err.message << "\n";
 }
 
+#ifdef _WIN32
+std::string wide_to_utf8(const wchar_t* wide) {
+    const int size = WideCharToMultiByte(CP_UTF8, 0, wide, -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) {
+        return {};
+    }
+    std::string out(static_cast<std::size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide, -1, out.data(), size, nullptr, nullptr);
+    out.pop_back();  // terminating NUL
+    return out;
+}
+
+// main() receives arguments in the ANSI code page, which cannot hold every file name and is not
+// the UTF-8 that std::filesystem and the server expect, so read the original UTF-16 command line.
+std::vector<std::string> utf8_command_line() {
+    std::vector<std::string> args;
+    int count = 0;
+    LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (wide != nullptr) {
+        for (int i = 0; i < count; ++i) {
+            args.push_back(wide_to_utf8(wide[i]));
+        }
+        LocalFree(wide);
+    }
+    return args;
+}
+
+// Shows UTF-8 output correctly, then gives the user's console its own code page back.
+class Utf8ConsoleOutput {
+public:
+    Utf8ConsoleOutput() : previous_(GetConsoleOutputCP()) { SetConsoleOutputCP(CP_UTF8); }
+    ~Utf8ConsoleOutput() {
+        std::cout.flush();
+        if (previous_ != 0) {
+            SetConsoleOutputCP(previous_);
+        }
+    }
+    Utf8ConsoleOutput(const Utf8ConsoleOutput&) = delete;
+    Utf8ConsoleOutput& operator=(const Utf8ConsoleOutput&) = delete;
+
+private:
+    UINT previous_;
+};
+#endif
+
 std::string read_masked_password_from_stdin() {
     std::cerr << "Password: " << std::flush;
     std::string line;
@@ -111,10 +158,17 @@ std::string resolve_password(
     if (positional_fallback.has_value() && !positional_fallback->empty()) {
         return *positional_fallback;
     }
+#ifdef _WIN32
+    const wchar_t* env_pw = _wgetenv(L"NOTESHARE_PASSWORD");
+    if (env_pw != nullptr && env_pw[0] != L'\0') {
+        return wide_to_utf8(env_pw);
+    }
+#else
     const char* env_pw = std::getenv("NOTESHARE_PASSWORD");
     if (env_pw != nullptr && env_pw[0] != '\0') {
         return std::string(env_pw);
     }
+#endif
     return read_masked_password_from_stdin();
 }
 
@@ -146,9 +200,7 @@ std::optional<noteshare::client::StoredSession> require_session(
     return load_res.value();
 }
 
-}  // namespace
-
-int main(int argc, char* argv[]) {
+int run_cli(int argc, char* argv[]) {
     std::string server_url = "http://127.0.0.1:8080";
     std::string profile_name = "default";
     std::optional<std::string> explicit_session_file;
@@ -696,4 +748,28 @@ int main(int argc, char* argv[]) {
     std::cerr << "Unknown command: " << cmd << "\n";
     print_usage(argv[0]);
     return 1;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    const Utf8ConsoleOutput console_output;
+    std::vector<std::string> utf8_args = utf8_command_line();
+    std::vector<char*> utf8_argv;
+    for (auto& arg : utf8_args) {
+        utf8_argv.push_back(arg.data());
+    }
+    if (!utf8_argv.empty()) {
+        argc = static_cast<int>(utf8_argv.size());
+        utf8_argv.push_back(nullptr);
+        argv = utf8_argv.data();
+    }
+#endif
+    try {
+        return run_cli(argc, argv);
+    } catch (const std::exception& ex) {
+        std::cerr << "[ERROR] (INTERNAL_ERROR) " << ex.what() << "\n";
+        return 1;
+    }
 }
