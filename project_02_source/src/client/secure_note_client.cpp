@@ -316,7 +316,8 @@ common::Result<notes::NoteSummary> SecureNoteClient::upload_note_file(
         return common::Result<notes::NoteSummary>::fail(
             bytes_res.error().code, bytes_res.error().message);
     }
-    const std::string filename = file_path.filename().string();
+    // The server only accepts UTF-8 names; string() would use the ANSI code page on MSVC.
+    const std::string filename = file_path.filename().u8string();
     auto res =
         upload_note_bytes(session, raw_password, filename, bytes_res.value(), ttl_seconds);
     crypto::cleanse_bytes(bytes_res.value());

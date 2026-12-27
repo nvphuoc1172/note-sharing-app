@@ -981,6 +981,49 @@ TEST_CASE(e2e_open_share_url_on_foreign_server_never_sends_session_token) {
     srv_res.value()->stop();
 }
 
+TEST_CASE(e2e_non_utf8_filename_is_rejected_and_never_breaks_listings) {
+    TempDirGuard tmp("utf8_filename");
+    auto clock = std::make_shared<ManualClock>(1765060000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + std::to_string(port), clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+    const std::vector<std::uint8_t> pt = {'x'};
+
+    // "ghi chu.txt" with Vietnamese u-acute: valid as UTF-8, invalid as a CP1252 byte.
+    const std::string utf8_name = "ghi ch\xC3\xBA.txt";
+    const std::string cp1252_name = "ghi ch\xFA.txt";
+
+    auto good = cli.upload_note_bytes(alice, "AlicePass_2026!", utf8_name, pt);
+    REQUIRE_TRUE(good.is_ok());
+    REQUIRE_EQ(good.value().original_filename, utf8_name);
+    REQUIRE_TRUE(
+        cli.share_note(alice, "AlicePass_2026!", good.value().note_id, "bob", 600).is_ok());
+
+    auto bad = cli.upload_note_bytes(alice, "AlicePass_2026!", cp1252_name, pt);
+    REQUIRE_FALSE(bad.is_ok());
+    REQUIRE_EQ(bad.error().code, common::ErrorCode::InvalidInput);
+
+    auto listed = cli.api().list_notes(alice.access_token);
+    REQUIRE_TRUE(listed.is_ok());
+    REQUIRE_EQ(listed.value().size(), std::size_t{1});
+
+    // A row stored before this validation existed must not break the owner or the recipient.
+    REQUIRE_TRUE(srv_res.value()
+                     ->database()
+                     ->exec_sql("UPDATE notes SET original_filename = CAST(X'6368FA' AS TEXT);")
+                     .is_ok());
+    REQUIRE_TRUE(cli.api().list_notes(alice.access_token).is_ok());
+    REQUIRE_TRUE(cli.api().list_received_shares(bob.access_token).is_ok());
+
+    srv_res.value()->stop();
+}
+
 int main() {
     return noteshare::testing::run_all_tests("e2e_integration_tests");
 }

@@ -28,6 +28,12 @@ std::optional<std::string> extract_password_field(const nlohmann::json& body) {
     return std::nullopt;
 }
 
+// dump() throws on invalid UTF-8, which would turn one bad stored string into a permanent
+// HTTP 500 for the whole listing. Substitute U+FFFD instead.
+std::string serialize_envelope(const nlohmann::json& envelope) {
+    return envelope.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
 }  // namespace
 
 void send_json_success(
@@ -39,7 +45,7 @@ void send_json_success(
         {"data", data}
     };
     res.status = status_code;
-    res.set_content(envelope.dump(), common::protocol::kJsonContentType);
+    res.set_content(serialize_envelope(envelope), common::protocol::kJsonContentType);
 }
 
 void send_json_error(
@@ -54,7 +60,7 @@ void send_json_error(
         }}
     };
     res.status = common::error_code_to_http_status(code);
-    res.set_content(envelope.dump(), common::protocol::kJsonContentType);
+    res.set_content(serialize_envelope(envelope), common::protocol::kJsonContentType);
 }
 
 void register_auth_routes(

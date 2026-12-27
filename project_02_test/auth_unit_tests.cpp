@@ -77,6 +77,20 @@ TEST_CASE(base64url_and_hex_roundtrip_preserves_bytes) {
     REQUIRE_EQ(decoded_b64.value(), sample);
 }
 
+TEST_CASE(utf8_validation_accepts_vietnamese_and_rejects_malformed_sequences) {
+    REQUIRE_TRUE(noteshare::common::is_valid_utf8(""));
+    REQUIRE_TRUE(noteshare::common::is_valid_utf8("note.txt"));
+    REQUIRE_TRUE(noteshare::common::is_valid_utf8("ghi ch\xC3\xBA \xE1\xBA\xAD.txt"));
+    REQUIRE_TRUE(noteshare::common::is_valid_utf8("\xF0\x9F\x94\x92"));
+
+    REQUIRE_FALSE(noteshare::common::is_valid_utf8("ghi ch\xFA.txt"));    // CP1252 byte
+    REQUIRE_FALSE(noteshare::common::is_valid_utf8("\xC3"));              // truncated
+    REQUIRE_FALSE(noteshare::common::is_valid_utf8("\x80"));              // lone continuation
+    REQUIRE_FALSE(noteshare::common::is_valid_utf8("\xC0\xAF"));          // overlong '/'
+    REQUIRE_FALSE(noteshare::common::is_valid_utf8("\xED\xA0\x80"));      // UTF-16 surrogate
+    REQUIRE_FALSE(noteshare::common::is_valid_utf8("\xF4\x90\x80\x80"));  // above U+10FFFF
+}
+
 TEST_CASE(password_hasher_generates_distinct_random_salts_and_verifies) {
     PasswordHasher hasher(kTestPepper, kFastTestIterations);
 

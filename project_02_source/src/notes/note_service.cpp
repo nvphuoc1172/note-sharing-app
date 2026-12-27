@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "noteshare/access_control/access_control.hpp"
+#include "noteshare/common/encoding.hpp"
 #include "noteshare/crypto/key_manager.hpp"
 #include "noteshare/crypto/note_crypto.hpp"
 
@@ -48,6 +49,10 @@ common::Result<void> NoteService::validate_filename(std::string_view filename) {
     if (filename == "." || filename == "..") {
         return common::Result<void>::fail(
             common::ErrorCode::InvalidInput, "Invalid original_filename");
+    }
+    if (!common::is_valid_utf8(filename)) {
+        return common::Result<void>::fail(
+            common::ErrorCode::InvalidInput, "original_filename must be valid UTF-8");
     }
     for (char ch : filename) {
         const auto uc = static_cast<unsigned char>(ch);

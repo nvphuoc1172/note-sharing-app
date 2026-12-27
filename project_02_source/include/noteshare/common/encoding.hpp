@@ -24,4 +24,7 @@ std::string base64url_encode_string(std::string_view text);
 Result<std::vector<std::uint8_t>> base64url_decode(std::string_view encoded);
 Result<std::string> base64url_decode_to_string(std::string_view encoded);
 
+/** Strict RFC 3629 check: rejects overlong forms, surrogates, and values above U+10FFFF. */
+bool is_valid_utf8(std::string_view text) noexcept;
+
 }  // namespace noteshare::common
