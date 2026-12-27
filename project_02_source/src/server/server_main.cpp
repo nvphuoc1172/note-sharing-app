@@ -24,8 +24,9 @@ void print_usage(const char* prog) {
         << "  --db <path>          SQLite database file (default: data/noteshare_server.db)\n"
         << "  --blobs-dir <dir>    Directory for encrypted .bin blobs (default: <db_dir>/blobs)\n"
         << "  --token-ttl <sec>    JWT session lifetime in seconds (default: 3600)\n"
+        << "  --insecure-dev-secrets  Use the public built-in secrets (loopback demo only)\n"
         << "  --help               Show this help message\n\n"
-        << "Environment variables:\n"
+        << "Required environment variables:\n"
         << "  NOTESHARE_JWT_SECRET       HS256 signing secret (>= 32 bytes)\n"
         << "  NOTESHARE_PASSWORD_PEPPER  Server-side password pepper\n";
 }
@@ -50,6 +51,8 @@ int main(int argc, char* argv[]) {
             config.blobs_dir = argv[++i];
         } else if (arg == "--token-ttl" && i + 1 < argc) {
             config.token_ttl_seconds = std::atoll(argv[++i]);
+        } else if (arg == "--insecure-dev-secrets") {
+            config.allow_dev_secrets = true;
         } else {
             std::cerr << "Unknown or incomplete option: " << arg << "\n";
             print_usage(argv[0]);
@@ -62,18 +65,17 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (config.using_dev_fallback_secrets) {
-        std::cerr
-            << "[WARN] Running with local development secrets. Set NOTESHARE_JWT_SECRET "
-            << "and NOTESHARE_PASSWORD_PEPPER in environment for shared deployments.\n";
-    }
-
     auto server_res = noteshare::server::AppServer::create(config);
     if (!server_res) {
         std::cerr << "Failed to initialize server ["
                   << noteshare::common::error_code_to_string(server_res.error().code)
                   << "]: " << server_res.error().message << "\n";
         return 1;
+    }
+
+    if (config.using_dev_fallback_secrets) {
+        std::cerr << "[WARN] Running with public development secrets: anyone who has read the "
+                  << "source code can forge a login token.\n";
     }
 
     g_active_server = server_res.value().get();

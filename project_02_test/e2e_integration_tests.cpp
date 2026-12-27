@@ -1024,6 +1024,25 @@ TEST_CASE(e2e_non_utf8_filename_is_rejected_and_never_breaks_listings) {
     srv_res.value()->stop();
 }
 
+TEST_CASE(server_refuses_public_dev_secrets_without_opt_in_or_off_loopback) {
+    TempDirGuard tmp("dev_secrets");
+    auto cfg = make_test_config(tmp.dir);
+    cfg.using_dev_fallback_secrets = true;
+
+    auto no_opt_in = server::AppServer::create(cfg);
+    REQUIRE_FALSE(no_opt_in.is_ok());
+    REQUIRE_EQ(no_opt_in.error().code, common::ErrorCode::InvalidInput);
+
+    cfg.allow_dev_secrets = true;
+    cfg.host = "0.0.0.0";
+    auto on_lan = server::AppServer::create(cfg);
+    REQUIRE_FALSE(on_lan.is_ok());
+    REQUIRE_EQ(on_lan.error().code, common::ErrorCode::InvalidInput);
+
+    cfg.host = "127.0.0.1";
+    REQUIRE_TRUE(server::AppServer::create(cfg).is_ok());
+}
+
 int main() {
     return noteshare::testing::run_all_tests("e2e_integration_tests");
 }

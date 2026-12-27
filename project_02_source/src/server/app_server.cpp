@@ -23,6 +23,10 @@ std::string read_env_var(const char* name) {
     return val != nullptr ? std::string(val) : std::string{};
 }
 
+bool is_loopback_host(const std::string& host) {
+    return host == "127.0.0.1" || host == "localhost" || host == "::1";
+}
+
 }  // namespace
 
 ServerConfig ServerConfig::from_environment() {
@@ -52,6 +56,19 @@ AppServer::~AppServer() {
 common::Result<std::unique_ptr<AppServer>> AppServer::create(
     const ServerConfig& config,
     std::shared_ptr<common::IClock> clock) {
+    if (config.using_dev_fallback_secrets) {
+        if (!config.allow_dev_secrets) {
+            return common::Result<std::unique_ptr<AppServer>>::fail(
+                common::ErrorCode::InvalidInput,
+                "NOTESHARE_JWT_SECRET and NOTESHARE_PASSWORD_PEPPER must both be set "
+                "(for a local demo only, pass --insecure-dev-secrets)");
+        }
+        if (!is_loopback_host(config.host)) {
+            return common::Result<std::unique_ptr<AppServer>>::fail(
+                common::ErrorCode::InvalidInput,
+                "--insecure-dev-secrets is only allowed on a loopback host, not " + config.host);
+        }
+    }
     if (config.jwt_secret.size() < auth::JwtManager::kMinSecretBytes) {
         return common::Result<std::unique_ptr<AppServer>>::fail(
             common::ErrorCode::InvalidInput,

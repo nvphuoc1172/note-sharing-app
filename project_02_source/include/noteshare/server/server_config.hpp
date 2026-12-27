@@ -18,6 +18,9 @@ struct ServerConfig {
     std::int64_t token_ttl_seconds = auth::JwtManager::kDefaultTtlSeconds;
     int pbkdf2_iterations = auth::PasswordHasher::kDefaultIterations;
     bool using_dev_fallback_secrets = false;
+    // The fallback secrets are published in this repository, so anyone can forge a JWT with
+    // them. AppServer::create() accepts them only with this opt-in and a loopback host.
+    bool allow_dev_secrets = false;
 
     static ServerConfig from_environment();
 };

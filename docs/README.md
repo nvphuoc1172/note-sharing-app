@@ -74,10 +74,10 @@ Sau khi biên dịch thành công, thư mục `build/` sinh ra các file thực 
 
 - `build/note_server.exe` (hoặc `build/note_server` trên Linux): Máy chủ HTTP lưu trữ dữ liệu (`SQLite3` + `blobs/`) và xác thực.
 - `build/note_cli.exe` (hoặc `build/note_cli` trên Linux): Giao diện dòng lệnh phía người dùng (AUTH, AES-256-GCM, Notes CRUD, X25519 DH sharing).
-- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực, giới hạn đăng nhập sai và kiểm soát quyền (15 test cases).
+- `build/auth_unit_tests.exe`: Bộ kiểm thử đơn vị module xác thực, giới hạn đăng nhập sai và kiểm soát quyền (16 test cases).
 - `build/auth_integration_tests.exe`: Bộ kiểm thử tích hợp xác thực Client–Server (6 test cases).
 - `build/crypto_unit_tests.exe`: Bộ kiểm thử đơn vị AES-256-GCM, NSEC, tách khóa client & giới hạn KDF chống DoS, X25519 ephemeral + Mutual X25519 DH và SHA-256 fingerprint khóa công khai (14 test cases).
-- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, tự hủy ghi chú theo TTL, truyền tải nhị phân vs JSON + endpoint `/key`, chia sẻ DH, hộp thư `received`, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link, nhật ký truy cập link (`share-logs`) và khởi động lại server (16 test cases).
+- `build/e2e_integration_tests.exe`: Bộ kiểm thử tích hợp đầu cuối ghi chú mã hóa, tự hủy ghi chú theo TTL, truyền tải nhị phân vs JSON + endpoint `/key`, chia sẻ DH, hộp thư `received`, xác minh fingerprint, giới hạn số lượt (`max_uses`) gồm kiểm tra truy cập đồng thời, hết hạn/thu hồi, dọn link, nhật ký truy cập link (`share-logs`) và khởi động lại server (20 test cases).
 - `build/perf_benchmark.exe`: Chương trình đo thực nghiệm thông lượng `AES-256-GCM`, độ trễ `X25519 + HKDF`, mức giảm băng thông/độ trễ của truyền tải nhị phân `application/octet-stream` so với JSON+Base64URL và endpoint `/notes/<id>/key`.
 
 ---
@@ -95,6 +95,8 @@ $env:NOTESHARE_PASSWORD_PEPPER = "thay-bang-chuoi-pepper-bi-mat-phia-server"
 
 .\build\note_server.exe --host 127.0.0.1 --port 8080 --db data/noteshare_server.db --token-ttl 3600
 ```
+
+> Server **từ chối khởi động** nếu thiếu `NOTESHARE_JWT_SECRET` hoặc `NOTESHARE_PASSWORD_PEPPER`. Khi chỉ demo trên một máy, có thể thêm cờ `--insecure-dev-secrets` để dùng bí mật mẫu có sẵn trong mã nguồn; cờ này chỉ chạy với `127.0.0.1`, `localhost` hoặc `::1`, vì ai đọc mã nguồn cũng giả mạo được token.
 
 ### 4.2. Thao tác xác thực qua CLI (`note_cli`)
 
