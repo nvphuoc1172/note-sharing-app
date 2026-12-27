@@ -7,6 +7,8 @@
 #include <thread>
 #include <vector>
 
+#include <httplib/httplib.h>
+
 #include "noteshare/client/secure_note_client.hpp"
 #include "noteshare/client/session_store.hpp"
 #include "noteshare/common/clock.hpp"
@@ -910,6 +912,71 @@ TEST_CASE(e2e_upload_with_existing_note_id_is_rejected_and_preserves_original_bl
         ++files;
     }
     REQUIRE_EQ(files, std::size_t{2});
+
+    srv_res.value()->stop();
+}
+
+TEST_CASE(e2e_open_share_url_on_foreign_server_never_sends_session_token) {
+    TempDirGuard tmp("foreign_share_url");
+    auto clock = std::make_shared<ManualClock>(1765050000);
+    auto srv_res = server::AppServer::create(make_test_config(tmp.dir), clock);
+    REQUIRE_TRUE(srv_res.is_ok());
+    const int port = srv_res.value()->start_background_ephemeral().value();
+    const std::string port_str = std::to_string(port);
+
+    client::SecureNoteClient cli("http://127.0.0.1:" + port_str, clock, 10000);
+    REQUIRE_TRUE(cli.register_account("alice", "AlicePass_2026!").is_ok());
+    REQUIRE_TRUE(cli.register_account("bob", "BobPass_2026!").is_ok());
+    auto alice = cli.login_account("alice", "AlicePass_2026!").value();
+    auto bob = cli.login_account("bob", "BobPass_2026!").value();
+    const std::vector<std::uint8_t> pt = {'s', 'h', 'a', 'r', 'e', 'd'};
+    auto note = cli.upload_note_bytes(alice, "AlicePass_2026!", "s.txt", pt).value();
+    auto share = cli.share_note(alice, "AlicePass_2026!", note.note_id, "bob", 600).value();
+
+    // Rogue server that counts every request and remembers whether a token arrived.
+    httplib::Server rogue;
+    std::atomic<int> rogue_hits{0};
+    std::atomic<int> rogue_tokens{0};
+    rogue.Get(".*", [&](const httplib::Request& req, httplib::Response& res) {
+        ++rogue_hits;
+        if (req.has_header("Authorization")) {
+            ++rogue_tokens;
+        }
+        res.status = 404;
+    });
+    const int rogue_port = rogue.bind_to_any_port("127.0.0.1");
+    std::thread rogue_thread([&] { rogue.listen_after_bind(); });
+    rogue.wait_until_ready();
+
+    auto phished = cli.open_shared_note_bytes(
+        bob,
+        "BobPass_2026!",
+        "http://127.0.0.1:" + std::to_string(rogue_port) + share.summary.share_path);
+    rogue.stop();
+    rogue_thread.join();
+
+    REQUIRE_EQ(rogue_tokens.load(), 0);
+    REQUIRE_EQ(rogue_hits.load(), 0);
+    REQUIRE_FALSE(phished.is_ok());
+    REQUIRE_EQ(phished.error().code, common::ErrorCode::InvalidInput);
+
+    // Userinfo trick: the real host is what follows '@'.
+    auto userinfo = cli.open_shared_note_bytes(
+        bob,
+        "BobPass_2026!",
+        "http://127.0.0.1:" + port_str + "@127.0.0.1:1" + share.summary.share_path);
+    REQUIRE_FALSE(userinfo.is_ok());
+    REQUIRE_EQ(userinfo.error().code, common::ErrorCode::InvalidInput);
+
+    // Same server still works as full URL, differently-cased URL, and bare share_id.
+    for (const std::string& target :
+         {share.share_url,
+          "HTTP://127.0.0.1:" + port_str + share.summary.share_path + "/",
+          share.summary.share_id}) {
+        auto opened = cli.open_shared_note_bytes(bob, "BobPass_2026!", target);
+        REQUIRE_TRUE(opened.is_ok());
+        REQUIRE_EQ(opened.value().plaintext, pt);
+    }
 
     srv_res.value()->stop();
 }

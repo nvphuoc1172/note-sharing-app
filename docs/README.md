@@ -139,6 +139,8 @@ $env:PATH = "C:\msys64\ucrt64\bin;" + $env:PATH
 .\build\note_cli.exe --profile alice logout
 ```
 
+> Lệnh `open` chỉ gửi token tới server đã đăng nhập. Nếu URL trỏ tới địa chỉ khác (ví dụ người gửi dùng `127.0.0.1` còn người nhận dùng IP LAN của cùng server), hãy truyền riêng `<share_id>` thay cho cả URL.
+
 > Lưu ý bảo mật CLI: Nếu bỏ qua cờ `--password` và không đặt biến `NOTESHARE_PASSWORD`, `note_cli` sẽ yêu cầu nhập mật khẩu tương tác ở chế độ **ẩn ký tự** (không hiển thị lên màn hình terminal).
 
 ---

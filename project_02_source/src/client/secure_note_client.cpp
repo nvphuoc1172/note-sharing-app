@@ -1,5 +1,7 @@
 #include "noteshare/client/secure_note_client.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <utility>
 
@@ -21,6 +23,26 @@ common::Result<crypto::DerivedClientKeys> derive_session_keys(
     }
     return crypto::KeyManager::derive_client_keys(
         raw_password, session.key_bundle.kdf_salt, session.key_bundle.kdf_iterations);
+}
+
+// Canonical "scheme://host:port" text so equivalent spellings of one server compare equal.
+std::string canonical_origin(std::string_view url) {
+    std::string out(url);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
+    while (!out.empty() && out.back() == '/') {
+        out.pop_back();
+    }
+    if (out.find("://") == std::string::npos) {
+        out.insert(0, "http://");
+    }
+    const std::string default_port = out.rfind("https://", 0) == 0 ? ":443" : ":80";
+    if (out.size() > default_port.size() &&
+        out.compare(out.size() - default_port.size(), default_port.size(), default_port) == 0) {
+        out.resize(out.size() - default_port.size());
+    }
+    return out;
 }
 
 }  // namespace
@@ -483,6 +505,19 @@ common::Result<DecryptedNoteResult> SecureNoteClient::open_shared_note_bytes(
             target_res.error().code, target_res.error().message);
     }
 
+    // The bearer token belongs to the server that issued it. A share URL is untrusted input:
+    // sending the token to whatever host it names would hand the session to that host.
+    const std::string& session_server =
+        session.server_url.empty() ? api_.server_base_url() : session.server_url;
+    if (canonical_origin(target_res.value().server_url) != canonical_origin(session_server)) {
+        return common::Result<DecryptedNoteResult>::fail(
+            common::ErrorCode::InvalidInput,
+            "Share URL points to " + target_res.value().server_url +
+                " but this session belongs to " + session_server +
+                "; refusing to send the session token there. If it is the same server under "
+                "another address, pass only the share_id");
+    }
+
     auto keys_res = derive_session_keys(session, raw_password);
     if (!keys_res) {
         return common::Result<DecryptedNoteResult>::fail(
@@ -498,8 +533,8 @@ common::Result<DecryptedNoteResult> SecureNoteClient::open_shared_note_bytes(
             dh_priv_res.error().code, dh_priv_res.error().message);
     }
 
-    ApiClient target_api(target_res.value().server_url);
-    auto open_res = target_api.open_share(session.access_token, target_res.value().share_id);
+    ApiClient session_api(session_server);
+    auto open_res = session_api.open_share(session.access_token, target_res.value().share_id);
     if (!open_res) {
         crypto::cleanse_bytes(dh_priv_res.value());
         return common::Result<DecryptedNoteResult>::fail(
