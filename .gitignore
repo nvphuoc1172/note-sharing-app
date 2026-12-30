@@ -440,6 +440,8 @@ FodyWeavers.xsd
 # Lab02 CMake build directories, binaries, local SQLite databases, and CLI sessions
 build/
 cmake-build-*/
+demo_data/
+submission/
 .noteshare/
 *.exe
 *.db

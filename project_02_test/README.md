@@ -13,6 +13,7 @@ Thư mục này chứa toàn bộ bộ kiểm thử tự động (unit & integra
 - `e2e_integration_tests.cpp` (**20 ca**): Kiểm thử tích hợp đầu-cuối HTTP loopback cho luồng ghi chú cá nhân (kèm kiểm tra zero-knowledge trên đĩa `blobs/*.bin`), sai mật khẩu không ghi file lỗi, chặn truy cập chéo ghi chú (`403`), chia sẻ hai client bất đồng bộ qua X25519 DH (Alice đăng xuất trước khi Bob mở URL), xác minh fingerprint chống server tráo khóa (`CRYPTO_ERROR`), giới hạn số lượt truy cập `--max-uses` (1 lần & nhiều lần, bền vững qua restart và tranh chấp đồng thời 12 luồng), dọn link hết hạn/thu hồi/hết lượt theo chủ sở hữu (`POST /api/v1/shares/purge`), nhật ký truy cập link `share_access_logs` chỉ chủ sở hữu xem được (`GET /api/v1/shares/<share_id>/logs`), tự hủy vật lý ghi chú hết hạn `--ttl` (xóa cả dòng SQLite và file `.bin`), hộp thư liên kết nhận được (`GET /api/v1/shares/received`), tương thích hai chiều giữa truyền tải nhị phân `application/octet-stream` và JSON+Base64URL kèm kiểm tra kích thước chặt chẽ + endpoint `/notes/<id>/key`, chặn sai người nhận (`403`), ranh giới hết hạn `now >= expires_at` (`410`), thu hồi link (`410`), xóa ghi chú cascade link + xóa file `.bin`, từ chối upload trùng `note_id` mà không đụng tới bản mã gốc, không gửi token tới server lạ ghi trong URL chia sẻ, từ chối tên file không phải UTF-8, từ chối bí mật mẫu công khai khi chưa cho phép hoặc khi nghe ngoài loopback, và giữ bền vững toàn bộ trạng thái qua khởi động lại server.
 - `cli_integration_tests.cpp` (**2 ca**): Chạy chương trình `note_cli` thật qua dòng lệnh: upload, list, download file có tên tiếng Việt; file không tồn tại báo lỗi bình thường; mật khẩu có dấu đọc giống nhau từ `--password` và biến `NOTESHARE_PASSWORD`.
 - `perf_benchmark.cpp` (**1 suite đo thực nghiệm**): Đo thông lượng mã hóa/giải mã `AES-256-GCM` trên tệp 1 MiB, độ trễ trao đổi khóa `X25519 + HKDF-SHA256 + AES-GCM`, mức giảm dung lượng truyền và độ trễ của `application/octet-stream` so với JSON+Base64URL, và mức tiết kiệm băng thông của `GET /api/v1/notes/<id>/key` khi chia sẻ ghi chú.
+- `demo/demo_runner.ps1` & `demo/demo_ui_vi.json`: Kịch bản trình diễn tương tác bằng tiếng Việt trên Windows PowerShell, tự động chạy và thuyết minh trực quan 7 bước chức năng theo yêu cầu đề bài (khởi động server an toàn với khóa CSPRNG 256-bit, đăng ký/đăng nhập ẩn mật khẩu & JWT, mã hóa `AES-256-GCM` + soi bản mã `NSEC` v1 trên đĩa chứng minh zero-knowledge, chia sẻ đầu-cuối `X25519` + chặn MITM bằng SHA-256 fingerprint khi người gửi offline, kiểm soát quyền/số lượt & `share-logs`, hết hạn URL theo đồng hồ thực + ghi chú tự hủy `--ttl` + `unshare`/`purge-shares`/`delete`, chạy toàn bộ `6/6` CTest suites) cùng 3 kịch bản bổ sung tại chỗ (Login Rate Limiting, mã hóa/giải mã tệp PDF báo cáo 1,39 MB kiểm tra SHA-256, soi tệp session JSON không lưu `master_key`).
 
 ---
 
@@ -31,6 +32,14 @@ Môi trường đã chạy xác minh thực tế:
 - Hệ điều hành: Windows x64 (MSYS2 UCRT64)
 - Compiler: `g++.exe (Rev7, Built by MSYS2 project) 16.2.0` (`-std=c++17 -Wall -Wextra -Wpedantic`, 0 warnings)
 - CMake `4.5.2`, Ninja `1.13.2`, OpenSSL `4.1.1`, SQLite `3.47.2`
+
+### Chạy kịch bản Demo tương tác (Windows PowerShell)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\project_02_test\demo\demo_runner.ps1
+```
+
+Chọn `[A]` để chạy tuần tự trọn bộ Bước 1 → Bước 7, `[1]`–`[7]` để chạy từng bước riêng lẻ, `[8]` để thử thêm các kịch bản nâng cao tại chỗ, `[9]` để xóa sạch thư mục tạm `demo_data/` và `[0]` để đóng server thoát chương trình.
 
 ---
 
